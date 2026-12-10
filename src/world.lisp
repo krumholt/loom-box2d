@@ -557,7 +557,9 @@ loading the body only when it sleeps."
   "b2CollideTask: update the contacts [START-INDEX, END-INDEX) of the flat
 collide range (the step context's collide spans)."
   (declare (type fixnum start-index end-index) (type i32 worker-index)
-           (type step-context step-context))
+           (type step-context step-context)
+           ;; a full call would box the doubles of the transforms
+           (inline %update-contact))
   (let* ((world (the world (step-context-world step-context)))
          (task-context (task-context-array-ref (world-task-contexts world) worker-index))
          (spans (step-context-collide-spans step-context))

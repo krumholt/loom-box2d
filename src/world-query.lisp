@@ -247,6 +247,8 @@ Returns b2TreeStats as two values: node visits and leaf visits."
           (setf (ray-cast-input-max-fraction input) world-fraction))))
     (values node-visits leaf-visits)))
 
+;; Inline (one caller): a full call would box the hit point's doubles.
+(declaim (inline ray-cast-closest-fcn))
 (defun ray-cast-closest-fcn (result shape-id px py nx ny fraction)
   "b2RayCastClosestFcn (static; RESULT is the context, a RAY-RESULT): record
 the hit and clip the ray to it. Ignores initial overlap (fraction 0)."
@@ -492,6 +494,8 @@ call; copy it (COPY-PLANE-RESULT-INTO) to keep it. Returns NIL."
 
 ;;; ------------------------------------------------------------ explosion
 
+;; Inline (one caller): a full call would box the explosion position's doubles.
+(declaim (inline %world-query-explosion-callback))
 (defun %world-query-explosion-callback (world px py radius falloff impulse-per-length shape-id)
   "ExplosionCallback (static): apply the explosion at world position PX PY to
 the body of SHAPE-ID. Always continues (returns T)."
@@ -584,8 +588,13 @@ over FALLOFF. Changes velocities only; returns NIL."
                                                           (v2 px py))))
               (flet ((explosion-callback (proxy-id user-data)
                        (declare (ignore proxy-id) (type u64 user-data))
-                       (%world-query-explosion-callback world px py radius falloff impulse-per-length
-                                                        (ldb (byte 32 0) user-data))))
+                       ;; The position is read again from the def rather than closed
+                       ;; over: a closure would box the two doubles.
+                       (multiple-value-bind (px py) (explosion-def-position explosion-def)
+                         (declare (type double-float px py))
+                         (%world-query-explosion-callback world px py radius falloff
+                                                          impulse-per-length
+                                                          (ldb (byte 32 0) user-data)))))
                 (declare (dynamic-extent #'explosion-callback))
                 (dynamic-tree-overlap-aabb (broad-phase-tree (world-broad-phase world) +dynamic-body+)
                                            box mask-bits #'explosion-callback)))))))

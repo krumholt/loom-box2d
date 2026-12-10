@@ -363,6 +363,11 @@ may be POLYGON itself)."
   "(double)A + (double)B"
   `(+ (coerce ,a 'double-float) (coerce ,b 'double-float)))
 
+;; MAYBE-INLINE: the per-step callers (via COMPUTE-FAT-SHAPE-AABB) declare them
+;; INLINE, since a full call boxes the two doubles of XF.
+(declaim (sb-ext:maybe-inline %compute-circle-fat-aabb %compute-capsule-fat-aabb
+                              %compute-polygon-fat-aabb %compute-segment-fat-aabb))
+
 (defvfun compute-circle-fat-aabb (circle (xf xf) extra)
   "b2ComputeCircleFatAABB (static in geometry.c): the bounds of CIRCLE under
 world transform XF grown by EXTRA, as an AABB (four values). b2ComputeFatShapeAABB

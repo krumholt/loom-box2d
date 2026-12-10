@@ -105,14 +105,6 @@ modify the list)."
                   (setf ,key ,next-key-form)
                   ,@body)))))
 
-(declaim (inline %body-solver-set %body-ref))
-(defun %body-solver-set (world set-index)
-  (declare (type world world) (type i32 set-index))
-  (solver-set-array-ref (world-solver-sets world) set-index))
-(defun %body-ref (world body-id)
-  (declare (type world world) (type i32 body-id))
-  (body-array-ref (world-bodies world) body-id))
-
 (defun %copy-name (name)
   "strncpy(body->name, name, B2_NAME_LENGTH): at most +NAME-LENGTH+ characters,
 up to the first NUL; \"\" for NIL."
@@ -136,24 +128,9 @@ FORMS run (box2d does so where FORMS may unlink the shape)."
                         `(,@forms (setf ,id (shape-next-shape-id ,shape)))))))))
 
 ;;; ======================================================================
-;;; body.h inlines
-
-(declaim (inline get-body-sim))
-(defun get-body-sim (world body)
-  "b2GetBodySim: the body sim of BODY in its solver set."
-  (declare (type world world) (type body body))
-  (body-sim-array-ref (solver-set-body-sims (%body-solver-set world (body-set-index body)))
-                      (body-local-index body)))
-
-(declaim (inline get-body-state))
-(defun get-body-state (world body)
-  "b2GetBodyState: for an awake BODY, the index of its state in the awake set's
-flat state array, else NIL; second value: that array's data vector (the
-STATES argument of BODY-STATE-LINEAR-VELOCITY etc.)."
-  (declare (type world world) (type body body))
-  (let ((states (body-state-array-data (solver-set-body-states (%body-solver-set world +awake-set+)))))
-    (values (if (= (body-set-index body) +awake-set+) (body-local-index body) nil)
-            states)))
+;;; body.h inlines: GET-BODY-SIM, GET-BODY-STATE and GET-BODY-TRANSFORM-QUICK
+;;; are defined (inline) at the end of world-types.lisp, before their first
+;;; callers in sensor.lisp and shape.lisp.
 
 ;;; ======================================================================
 ;;; body.c
@@ -191,11 +168,6 @@ contact sims of all its contacts."
   (b2-assert (body-is-valid body-id))
   ;; id index starts at one so that zero can represent null
   (%body-ref world (1- (body-id-index1 body-id))))
-
-(defun get-body-transform-quick (world body)
-  "b2GetBodyTransformQuick: the world transform of BODY (px py double, c s)."
-  (declare (type world world) (type body body))
-  (body-sim-transform (get-body-sim world body)))
 
 (defun get-body-transform (world body-id)
   "b2GetBodyTransform: the world transform of internal body BODY-ID (px py c s)."

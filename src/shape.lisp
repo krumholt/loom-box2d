@@ -172,12 +172,18 @@ CHAIN-SEGMENT (C's &shape->chainSegment.segment)."
          (return-from compute-shape-margin (max-aabb-margin))))
       (fmin (max-aabb-margin) (* (aabb-margin-fraction) margin)))))
 
+;; MAYBE-INLINE: the per-step callers (finalize bodies, continuous) declare these
+;; INLINE, since a full call boxes the two doubles of XF.
+(declaim (sb-ext:maybe-inline %compute-fat-shape-aabb %compute-shape-aabb))
+
 (defvfun compute-fat-shape-aabb (shape (xf xf) extra)
   "b2ComputeFatShapeAABB (geometry.c): the conservative world AABB (four values)
 of SHAPE under world transform XF, inflated by EXTRA; built in double and
 rounded outward."
   (declare (type shape shape) (type single-float extra)
            (type double-float xf.px xf.py) (type single-float xf.c xf.s)
+           (inline %compute-circle-fat-aabb %compute-capsule-fat-aabb
+                   %compute-polygon-fat-aabb %compute-segment-fat-aabb)
            #.*optimize-hot*)
   (case (shape-type shape)
     (#.+capsule-shape+ (compute-capsule-fat-aabb (shape-capsule shape) xf extra))
@@ -193,15 +199,19 @@ rounded outward."
 
 (defvfun compute-shape-aabb (shape (xf xf))
   "b2ComputeShapeAABB: the world AABB (four values) of SHAPE under world transform XF."
-  (declare (type shape shape) (type double-float xf.px xf.py) (type single-float xf.c xf.s))
+  ;; b2Compute<Shape>AABB is b2Compute<Shape>FatAABB with zero extra (geometry.c):
+  ;; called directly so that the inlined fat versions serve both.
+  (declare (type shape shape) (type double-float xf.px xf.py) (type single-float xf.c xf.s)
+           (inline %compute-circle-fat-aabb %compute-capsule-fat-aabb
+                   %compute-polygon-fat-aabb %compute-segment-fat-aabb))
   (case (shape-type shape)
-    (#.+capsule-shape+ (compute-capsule-bounds (shape-capsule shape) xf))
-    (#.+circle-shape+ (compute-circle-bounds (shape-circle shape) xf))
-    (#.+polygon-shape+ (compute-polygon-bounds (shape-polygon shape) xf))
-    (#.+segment-shape+ (compute-segment-bounds (shape-segment shape) xf))
+    (#.+capsule-shape+ (compute-capsule-fat-aabb (shape-capsule shape) xf 0f0))
+    (#.+circle-shape+ (compute-circle-fat-aabb (shape-circle shape) xf 0f0))
+    (#.+polygon-shape+ (compute-polygon-fat-aabb (shape-polygon shape) xf 0f0))
+    (#.+segment-shape+ (compute-segment-fat-aabb (shape-segment shape) xf 0f0))
     (#.+chain-segment-shape+
      (with-chain-segment-as-segment (segment (shape-chain-segment shape))
-       (compute-segment-bounds segment xf)))
+       (compute-segment-fat-aabb segment xf 0f0)))
     (t
      (b2-assert nil)
      (aabb 0f0 0f0 0f0 0f0))))

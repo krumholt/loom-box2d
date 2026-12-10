@@ -465,7 +465,9 @@ BODY-SIM-INDEX against static shapes (and, for a bullet, kinematic and
 dynamic shapes): advance it to the time of impact, update its shape AABBs
 and collect its sensor hits in TASK-CONTEXT."
   (declare (type world world) (type fixnum body-sim-index) (type task-context task-context)
-           (type single-float dt) #.*optimize-hot*)
+           (type single-float dt) #.*optimize-hot*
+           ;; a full call would box the doubles of the transforms
+           (inline %compute-fat-shape-aabb %compute-shape-aabb))
   (let* ((awake-set (solver-set-array-ref (world-solver-sets world) +awake-set+))
          (fast-body-sim (body-sim-array-ref (solver-set-body-sims awake-set) body-sim-index))
          (context (%solver-scratch-continuous (%solver-scratch world)))
@@ -611,7 +613,9 @@ the deltas to the transforms, write the move events, accumulate sleep time,
 mark sleepy islands, run continuous collision or queue bullets for fast
 bodies, and update the shape AABBs (enlarging the broad-phase proxies)."
   (declare (type fixnum start-index end-index) (type i32 worker-index)
-           (type step-context step-context) #.*optimize-hot*)
+           (type step-context step-context) #.*optimize-hot*
+           ;; a full call would box the doubles of the transforms
+           (inline %compute-fat-shape-aabb))
   (let* ((world (the world (step-context-world step-context)))
          (bodies (world-bodies world))
          (shapes (world-shapes world))
