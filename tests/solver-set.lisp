@@ -370,9 +370,13 @@ on a miniature world, comparing every state dump. Stops at the first mismatch."
 ;;; Golden replay
 
 (deftest solver-set-golden-replay
-  (if (fbound-in-box2d-p "refresh-body-contact-indices")
-      (is (> (replay-sets-golden "solver-set") 400))
-      (skip 'solver-set-golden-replay "needs refresh-body-contact-indices (body.lisp)")))
+  ;; try-sleep-island and transfer-body call refresh-body-contact-indices
+  ;; (body.c), which calls get-contact-sim (contact.c)
+  (let ((missing (remove-if #'fbound-in-box2d-p
+                            '("refresh-body-contact-indices" "get-contact-sim"))))
+    (if missing
+        (skip 'solver-set-golden-replay (format nil "needs ~{~a~^, ~}" missing))
+        (is (> (replay-sets-golden "solver-set") 400)))))
 
 ;;; ------------------------------------------------------------------------
 ;;; Hand-built tests that need nothing from other files
