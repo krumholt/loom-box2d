@@ -25,6 +25,8 @@
 (defmacro define-b2-struct (name &rest slots)
   "DEFVSTRUCT NAME and export the type, constructor MAKE-NAME, COPY-NAME and all accessors."
   `(progn
+     ;; inline constructor: lets SBCL stack-allocate DYNAMIC-EXTENT instances
+     (declaim (inline ,(intern (format nil "MAKE-~a" name))))
      (defvstruct (,name (:constructor ,(intern (format nil "MAKE-~a" name))) (:copier nil))
        ,@slots)
      (eval-when (:compile-toplevel :load-toplevel :execute)
