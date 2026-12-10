@@ -97,102 +97,24 @@ SIMD-WIDTH lanes (35 floats and 2 int32 indices per lane)."
 ;;; ======================================================================
 ;;; Local wide helpers
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun %csw-lanes (env)
-    "The lane count of the wide context ENV (4 or 8)."
-    (macroexpand-1 '(wlanes) env)))
-
-(defmacro %csw-splat-aref (array index &environment env)
-  "b2SplatW of ARRAY[INDEX] (an F32-ARRAY element) without mixing scalar and
-256-bit code: a VBROADCASTSS from memory in the 8-wide context, a plain SSE
-load and shuffle in the 4-wide one. COORDINATOR: belongs in loom-math (a
-width-generic broadcast-aref; f32.4-broadcast-aref is VEX and so not usable on
-the SSE2 path)."
-  (ecase (%csw-lanes env)
-    (8 `(f32.8-broadcast-aref ,array ,index))
-    (4 `(sb-simd-sse:f32.4 (aref ,array ,index)))))
-
-(defmacro %csw-clean-upper (&body body &environment env)
-  "BODY, then VZEROUPPER in the 8-wide context (WITH-CLEAN-UPPER); just BODY in
-the 4-wide (SSE) one, which must not execute VEX instructions. COORDINATOR:
-belongs in loom-math (a width-generic WITH-CLEAN-UPPER)."
-  (if (eql (%csw-lanes env) 8)
-      `(with-clean-upper ,@body)
-      `(progn ,@body)))
+;;; In the wide stages: WSPLAT-AREF broadcasts a run-time scalar from memory
+;;; (VBROADCASTSS / SSE MOVSS + SHUFPS: no scalar float code inside 256-bit
+;;; code), WITH-CLEAN-UPPER ends a 256-bit region with VZEROUPPER (and is
+;;; PROGN in the 4-wide SSE context), WGATHER-... / WSCATTER-BODIES /
+;;; WPREFETCH-BODIES are loom-math's unchecked body-state lane accesses.
 
 (defmacro %csw-lane (floats base field lane)
   "Lane LANE of wide constraint FIELD in the block at float index BASE: a scalar place."
   `(aref ,floats (+ ,base (* ,(wide-contact-field-index field) (wlanes)) ,lane)))
 
 (defmacro %define-wide-contact-task (name lambda-list &body body)
-  "DEFINE-WIDE-FUNCTION NAME (NAME/8 and NAME/4 from one BODY), except that the
+  "DEFINE-WIDE-FUNCTION NAME (NAME/8 and NAME/4 from one BODY) whose
 dispatcher NAME selects the instance by the world's SIMD width, as box2d's
 b2*_Wide functions do (contact_solver.c). LAMBDA-LIST must contain CONTEXT, the
-step context. COORDINATOR: loom-math's DEFINE-WIDE-FUNCTION could take the
-dispatch form as an option instead of this rewrite of its expansion."
+step context."
   (assert (member 'context lambda-list))
-  (let ((expansion (macroexpand-1 `(define-wide-function ,name ,lambda-list ,@body)))
-        (n8 (intern (format nil "~a/8" name) (symbol-package name)))
-        (n4 (intern (format nil "~a/4" name) (symbol-package name)))
-        (doc (when (stringp (first body)) (list (first body)))))
-    (destructuring-bind (progn def8 def4 dispatch) expansion
-      (assert (and (eq progn 'progn)
-                   (eq (second def8) n8) (eq (second def4) n4)
-                   (eq (first dispatch) 'defun) (eq (second dispatch) name)))
-      `(progn
-         ,def8
-         ,def4
-         (defun ,name ,lambda-list ,@doc
-           (if (= 8 (world-simd-width (step-context-world context)))
-               (,n8 ,@lambda-list)
-               (,n4 ,@lambda-list)))))))
-
-(defvar *%csw-zeros* (make-array 8 :element-type 'single-float :initial-element 0f0)
-  "Zeros for the VEX zero lanes of %CSW-GATHER-VELOCITIES (never written).")
-(declaim (type (simple-array single-float (8)) *%csw-zeros*))
-
-(defmacro %csw-gather-velocities (states indices offset &environment env)
-  "WGATHER-VELOCITIES, except that in the 8-wide context the zero vector of a
-null lane is a VEX load from a zero array. loom-math's 8-wide expansion uses
-(sb-simd-avx:f32.4 0f0), which compiles to a legacy-SSE XORPS: executed with
-dirty upper halves (inside the 256-bit kernel) it costs an SSE/AVX transition
-for every static body lane (it made warm start 4x slower than C).
-COORDINATOR: belongs in loom-math (fix WGATHER-VELOCITIES' :f32.8 zero)."
-  (if (/= (%csw-lanes env) 8)
-      `(wgather-velocities ,states ,indices ,offset)
-      (let ((s (gensym "S")) (v (gensym "V")) (o (gensym "O")) (zs (gensym "ZEROS"))
-            (is (loop for k below 8 collect (gensym "I")))
-            (as (loop for k below 8 collect (gensym "A")))
-            (bs (loop for k below 4 collect (gensym "B")))
-            (ts (loop for k below 4 collect (gensym "T"))))
-        `(let* ((,s (the f32-array ,states)) (,v (the s32-array ,indices)) (,o (the index ,offset))
-                (,zs (load-time-value *%csw-zeros* t))
-                ,@(loop for i in is for k from 0 collect `(,i (aref ,v (+ ,o ,k))))
-                ,@(loop for i in is for a in as
-                        collect `(,a (if (= ,i 0)
-                                         (sb-simd-avx:f32.4-aref ,zs 0)
-                                         (sb-simd-avx:f32.4-aref ,s (* 8 (- ,i 1))))))
-                ,@(loop for b in bs for lo in (subseq as 0 4) for hi in (subseq as 4)
-                        collect `(,b (sb-simd-avx:f32.8-insert-f32.4 (sb-simd-avx:f32.8! ,lo) ,hi 1)))
-                (,(first ts) (sb-simd-avx:f32.8-unpacklo ,(first bs) ,(second bs)))
-                (,(second ts) (sb-simd-avx:f32.8-unpackhi ,(first bs) ,(second bs)))
-                (,(third ts) (sb-simd-avx:f32.8-unpacklo ,(third bs) ,(fourth bs)))
-                (,(fourth ts) (sb-simd-avx:f32.8-unpackhi ,(third bs) ,(fourth bs))))
-           (declare (type (simple-array single-float (8)) ,zs))
-           (values (sb-simd-avx:f32.8-shuffle ,(first ts) ,(third ts) #x44)
-                   (sb-simd-avx:f32.8-shuffle ,(first ts) ,(third ts) #xEE)
-                   (sb-simd-avx:f32.8-shuffle ,(second ts) ,(fourth ts) #x44)
-                   (sb-simd-avx:f32.8-shuffle ,(second ts) ,(fourth ts) #xEE))))))
-
-(defmacro %csw-prefetch-bodies (states indices offset)
-  "b2PrefetchBodies: prefetch the body states of the (WLANES) base-1 indices at
-OFFSET. box2d prefetches states[-1] for a null index; that would be the array
-header here, so it prefetches state 0 instead (a hint, no effect on results)."
-  (let ((s (gensym "S")) (v (gensym "V")) (o (gensym "O")) (k (gensym "K")))
-    `(let ((,s ,states) (,v ,indices) (,o ,offset))
-       (declare (type f32-array ,s) (type s32-array ,v) (type index ,o))
-       (dotimes (,k (wlanes))
-         (prefetch ,s (* ,+body-state-stride+ (max 0 (- (aref ,v (+ ,o ,k)) 1))))))))
+  `(define-wide-function (,name :lanes (world-simd-width (step-context-world context)))
+       ,lambda-list ,@body))
 
 ;;; ======================================================================
 ;;; Prepare
@@ -329,7 +251,7 @@ zero contact sim; their body indices stay as the tail-block memset left them."
             ;; Wide pass over the block. Returns whether the normal velocities
             ;; were sampled, and whether any lane has restitution.
             (multiple-value-bind (sampled have-restitution)
-                (%csw-clean-upper
+                (with-clean-upper
                   (let ((zero (wzero))
                         (one (fconst 1))
                         (warm-start-scale (if warm-starting (fconst 1) (fconst 0))))
@@ -343,7 +265,7 @@ zero contact sim; their body indices stay as the tail-block memset left them."
                                       ;; Separation tweak to make contacts more rigid after a TOI event.
                                       (when (/= toi-flags 0)
                                         (let* ((separation (wcref floats base ,sep))
-                                               (lift-mask (w> separation (%csw-splat-aref scratch (* 2 (wlanes))))))
+                                               (lift-mask (w> separation (wsplat-aref scratch (* 2 (wlanes))))))
                                           (setf (wcref floats base ,sep)
                                                 (wblend separation
                                                         (fmax separation (wref scratch (wlanes)))
@@ -392,8 +314,8 @@ zero contact sim; their body indices stay as the tail-block memset left them."
                         ;; Only sample contact point normal velocity if needed.
                         (let ((have-restitution (wany-true-p (w> (wcref floats base :restitution) zero))))
                           (if (or (/= hit-events 0) have-restitution)
-                              (vlet* (((ba body-velocity) (%csw-gather-velocities states indices ia))
-                                      ((bb body-velocity) (%csw-gather-velocities states indices ib)))
+                              (vlet* (((ba body-velocity) (wgather-velocities states indices ia))
+                                      ((bb body-velocity) (wgather-velocities states indices ib)))
                                 (relative-velocity :anchor-a1-x :anchor-b1-x :relative-velocity1)
                                 (relative-velocity :anchor-a2-x :anchor-b2-x :relative-velocity2)
                                 (values t have-restitution))
@@ -441,11 +363,11 @@ the color's wide constraints [start, start + count) to the body velocities."
             (ib (wide-contact-index-b i)))
         (declare (type index base ia ib))
         (when (< (+ i 1) end)
-          (%csw-prefetch-bodies states indices (wide-contact-index-a (+ i 1)))
-          (%csw-prefetch-bodies states indices (wide-contact-index-b (+ i 1))))
+          (wprefetch-bodies states indices (wide-contact-index-a (+ i 1)))
+          (wprefetch-bodies states indices (wide-contact-index-b (+ i 1))))
         ;; Warm starting only needs the velocities
-        (vlet* (((ba body-velocity) (%csw-gather-velocities states indices ia))
-                ((bb body-velocity) (%csw-gather-velocities states indices ib))
+        (vlet* (((ba body-velocity) (wgather-velocities states indices ia))
+                ((bb body-velocity) (wgather-velocities states indices ib))
                 (tangent-x (wcref floats base :normal-y))
                 (tangent-y (f- (wzero) (wcref floats base :normal-x))))
           (macrolet ((warm-point (a b ni ti tni)
@@ -511,9 +433,9 @@ contact, speculative bias, no friction) over the color's wide constraints
                 ((bb body-state) (wgather-bodies states indices ib))
                 (zero (wzero))
                 (soft-mask (wsoft-mask indices ia ib))
-                (bias-rate (wblend (%csw-splat-aref splats 2) (%csw-splat-aref splats 5) soft-mask))
-                (mass-scale (wblend (%csw-splat-aref splats 3) (%csw-splat-aref splats 6) soft-mask))
-                (impulse-scale (wblend (%csw-splat-aref splats 4) (%csw-splat-aref splats 7) soft-mask))
+                (bias-rate (wblend (wsplat-aref splats 2) (wsplat-aref splats 5) soft-mask))
+                (mass-scale (wblend (wsplat-aref splats 3) (wsplat-aref splats 6) soft-mask))
+                (impulse-scale (wblend (wsplat-aref splats 4) (wsplat-aref splats 7) soft-mask))
                 ((normal v2) (wcv2-ref floats base :normal-x))
                 ((dp v2) (v2- (values bb.dpx bb.dpy) (values ba.dpx ba.dpy))))
           (macrolet ((bias (a b sep)
@@ -528,9 +450,9 @@ contact, speculative bias, no friction) over the color's wide constraints
                                 ;; otherwise apply soft constraint bias
                                 (separated (w> s zero))
                                 ;; Speculative bias - positive
-                                (spec-bias (f* s (%csw-splat-aref splats 0)))
+                                (spec-bias (f* s (wsplat-aref splats 0)))
                                 ;; Overlap bias - negative when overlapped
-                                (overlap-bias (fmax (f* bias-rate s) (%csw-splat-aref splats 1))))
+                                (overlap-bias (fmax (f* bias-rate s) (wsplat-aref splats 1))))
                           (values (wblend overlap-bias spec-bias separated)
                                   (wblend mass-scale (fconst 1) separated)
                                   (wblend impulse-scale zero separated)))))
@@ -614,7 +536,7 @@ over the color's wide constraints [start, start + count)."
                                 ((ds v2) (v2+ dp (v2- rs-b rs-a)))
                                 (s (f+ (v2-dot normal ds) (wcref floats base ,sep))))
                           ;; Speculative bias, positive if separated and zero if overlapped
-                          (fmax zero (f* s (%csw-splat-aref splats 0))))))
+                          (fmax zero (f* s (wsplat-aref splats 0))))))
             (vlet* ((velocity-bias1 (bias :anchor-a1-x :anchor-b1-x :base-separation1))
                     (velocity-bias2 (bias :anchor-a2-x :anchor-b2-x :base-separation2))
                     (rn-a1 (v2-cross (wcv2-ref floats base :anchor-a1-x) normal))
@@ -752,13 +674,13 @@ propagation, blocks whose lanes all have zero restitution are skipped."
                                   ((normal v2) (wcv2-ref floats base :normal-x))
                                   (compression-impulse (f- (wcref floats base ,tni) (wcref floats base ,ri)))
                                   (armed (wand (wand restitution-mask
-                                                     (w< (wcref floats base ,rv) (%csw-splat-aref splats 1)))
+                                                     (w< (wcref floats base ,rv) (wsplat-aref splats 1)))
                                                (w> compression-impulse zero)))
                                   ((rs-a v2) (rot-rotate (values ba.qc ba.qs) ra))
                                   ((rs-b v2) (rot-rotate (values bb.qc bb.qs) rb))
                                   ((ds v2) (v2+ dp (v2- rs-b rs-a)))
                                   (s (f+ (v2-dot normal ds) (wcref floats base ,sep)))
-                                  (spec-bias (fmax zero (f* s (%csw-splat-aref splats 0))))
+                                  (spec-bias (fmax zero (f* s (wsplat-aref splats 0))))
                                   (velocity-bias (wblend spec-bias
                                                          (f* (wcref floats base :restitution) (wcref floats base ,rv))
                                                          armed))
