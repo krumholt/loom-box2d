@@ -27,7 +27,7 @@
 (defun scene-fn (name)
   "The loom-box2d function NAME (called through the symbol so that this file
 compiles without warnings while the function does not exist yet)."
-  (intern (symbol-name name) :loom-box2d))
+  (intern (symbol-name name) :loom-box2d/internal))
 
 (defun call (name &rest args)
   (apply (scene-fn name) args))
@@ -56,7 +56,7 @@ compiles without warnings while the function does not exist yet)."
 (defun slot-accessor (prefixes key)
   "The first PREFIX-KEY accessor that exists (box2d field KEY)."
   (dolist (prefix prefixes (error "No slot ~s in ~s" key prefixes))
-    (let ((symbol (find-symbol (format nil "~a-~a" prefix (symbol-name key)) :loom-box2d)))
+    (let ((symbol (find-symbol (format nil "~a-~a" prefix (symbol-name key)) :loom-box2d/internal)))
       (when (and symbol (fboundp symbol))
         (return symbol)))))
 
@@ -167,7 +167,7 @@ sub-objects (filled in place)."
   (let* ((world (get-world-from-id world-id))
          (counters (world-get-counters world-id))
          (awake (solver-set-body-sims
-                 (solver-set-array-ref (world-solver-sets world) loom-box2d::+awake-set+))))
+                 (solver-set-array-ref (world-solver-sets world) loom-box2d/internal::+awake-set+))))
     (list :contacts (counters-contact-count counters)
           :awake-contacts (counters-awake-contact-count counters)
           :islands (counters-island-count counters)
@@ -194,9 +194,9 @@ sub-objects (filled in place)."
 
 (defun run-validators (world-id)
   (let ((world (get-world-from-id world-id)))
-    (loom-box2d::%validate-solver-sets world)
-    (loom-box2d::%validate-contacts world)
-    (loom-box2d::%validate-connectivity world)))
+    (loom-box2d/internal::%validate-solver-sets world)
+    (loom-box2d/internal::%validate-contacts world)
+    (loom-box2d/internal::%validate-connectivity world)))
 
 ;;; ------------------------------------------------------------ replay
 

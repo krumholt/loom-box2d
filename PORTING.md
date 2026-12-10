@@ -44,9 +44,19 @@ are double and `c s` single; use loom-math's `pos-*` and `wxf-*` operators.
 | `B2_NULL_INDEX` | `+null-index+` (-1) |
 | `b2_linearSlop` etc. | `(linear-slop)` etc. in `src/core.lisp` |
 | callback `fcn(…, void* context)` | a function object (closure); no context argument |
-| `b2Name` | `name` in package `loom-box2d` (nickname `b2`): `b2MakeProxy` → `make-proxy`, `b2ComputeHull` → `compute-hull`. Where a name collides with a struct constructor or CL symbol, say so in the docstring and pick the nearest clear name |
+| `b2Name` | `name` in package `loom-box2d/internal`, public ones re-exported from `loom-box2d` (nickname `b2`): `b2MakeProxy` → `make-proxy`, `b2ComputeHull` → `compute-hull`. Where a name collides with a struct constructor or CL symbol, say so in the docstring and pick the nearest clear name |
 
 - Every function's docstring starts with the box2d name it ports.
+- Two packages. All code is in `loom-box2d/internal`; each file starts with
+  `(in-package #:loom-box2d/internal)` and exports its own symbols from it,
+  internals included (tests, benchmarks and the other files use them). The
+  public package `loom-box2d` (`b2`) defines no code: `src/api.lisp`, loaded
+  last, imports and re-exports the public symbols. A new public function,
+  struct accessor or constant is exported from its file as usual **and** added
+  to its header group in `src/api.lisp`. `tests/api.lisp` checks the list
+  against every `B2_API` function (`tests/b2-api.sexp`, made by
+  `scripts/b2-api.sh`): each must be public or in its `*not-ported*` list,
+  and a name that is not the mechanical one goes in its `*deviations*`.
 - Each file starts with the header used in `src/core.lisp`, exports its own
   symbols in an `eval-when` at the top, and has `(declaim #.*optimize-default*)`
   semantics by default; put `(declare #.*optimize-hot*)` only in functions that
@@ -73,7 +83,7 @@ signatures are derived mechanically from the C declarations*:
    If that name is already taken (a struct accessor or constructor from
    `types.lisp`/`world-types.lisp`, a CL symbol, a loom-math symbol), append
    `*`: `b2MakeRot`-style clashes become `name*`. Check with
-   `(find-symbol "NAME" :loom-box2d)` after loading the system; list every such
+   `(find-symbol "NAME" :loom-box2d/internal)` after loading the system; list every such
    case in your report.
 2. **Parameters** keep the C order. A pointer to a struct is the object; an id
    is the integer id (see DATA-MODEL.md); `b2World*` is the `world`; a callback

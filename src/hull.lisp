@@ -2,7 +2,7 @@
 ;;;;
 ;;;; This is a port of box2d (c) Erin Catto, MIT license. See LICENSE.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(compute-hull validate-hull)))

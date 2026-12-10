@@ -232,7 +232,7 @@ patterns and the dynamic bit on even bodies."
 
 (defmacro %move-all (copier array-type src dst)
   "Move every element of SRC to DST the box2d way: emplace + copy, remove-swap."
-  (flet ((op (name) (intern (format nil "~a-~a" array-type name) '#:loom-box2d)))
+  (flet ((op (name) (intern (format nil "~a-~a" array-type name) '#:loom-box2d/internal)))
     `(loop while (> (,(op "COUNT") ,src) 0)
            do (let ((i (1- (,(op "COUNT") ,src))))
                 (,copier (,(op "EMPLACE") ,dst) (,(op "REF") ,src i))
@@ -258,7 +258,7 @@ patterns and the dynamic bit on even bodies."
   (declare (type fixnum n) (type body-state-array a b) (type contact-link-array la lb)
            (type int-array ia ib) (type sensor-hit-array sa sb))
   (macrolet ((move (src dst type ref)
-               (flet ((op (name) (intern (format nil "~a-~a" type name) '#:loom-box2d)))
+               (flet ((op (name) (intern (format nil "~a-~a" type name) '#:loom-box2d/internal)))
                  `(loop while (> (,(op "COUNT") ,src) 0)
                         do (let ((i (1- (,(op "COUNT") ,src))))
                              (,(op "PUSH") ,dst (,ref (,(op "DATA") ,src) i))

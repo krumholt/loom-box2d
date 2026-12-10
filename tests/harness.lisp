@@ -12,7 +12,7 @@
 ;;;; IS= and IS~ compare *all* values, so (is= (values 4.0 6.0) (v2+ a b)) works.
 
 (defpackage #:loom-box2d/test
-  (:use #:cl #:loom-math #:loom-box2d)
+  (:use #:cl #:loom-math #:loom-box2d/internal)
   (:export #:deftest #:is #:is= #:is~ #:run #:run-and-exit #:read-golden
            #:measure-consing #:is-non-consing #:with-fresh-worlds))
 
@@ -101,8 +101,8 @@ may then feed inputs that B2_ASSERT rejects; such cases are skipped."
       (setf *worlds* saved)
       ;; Stop the worker threads of worlds the test left behind.
       (loop for world across fresh
-            when (and world (loom-box2d::world-scheduler world))
-              do (loom-box2d::%destroy-world-scheduler world)))))
+            when (and world (loom-box2d/internal::world-scheduler world))
+              do (loom-box2d/internal::%destroy-world-scheduler world)))))
 
 (defmacro with-fresh-worlds (&body body)
   "Run BODY on an empty world registry (box2d's b2_worlds), as a golden C

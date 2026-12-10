@@ -14,7 +14,7 @@
 ;;;; WHEEL-JOINT-ENABLE-SPRING* / -LIMIT* / -MOTOR* (the names without * are
 ;;;; slot accessors of the WHEEL-JOINT struct).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(wheel-joint-enable-spring* wheel-joint-is-spring-enabled

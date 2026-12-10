@@ -14,7 +14,7 @@
 ;;;; REVOLUTE-JOINT-ENABLE-SPRING* / -LIMIT* / -MOTOR* (the names without * are
 ;;;; slot accessors of the REVOLUTE-JOINT struct).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(revolute-joint-enable-spring* revolute-joint-is-spring-enabled

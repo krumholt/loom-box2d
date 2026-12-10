@@ -12,7 +12,7 @@
 ;;;; b2MotorJoint_GetLinearVelocity returns (values vx vy).
 ;;;; B2_REC_* (recording) is not ported (the motor joint has no debug draw).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prepare-motor-joint warm-start-motor-joint solve-motor-joint

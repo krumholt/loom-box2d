@@ -32,7 +32,7 @@
 ;;;; Not ported: profiling ticks, tracy zones. b2Log of an unstable body prints
 ;;;; to *ERROR-OUTPUT*.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(begin-solve begin-finalize begin-bullets end-bullets)))

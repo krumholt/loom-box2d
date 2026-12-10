@@ -314,7 +314,7 @@ no contacts (create-contact needs only these)."
 ;;; ------------------------------------------------------------ golden: whole scenes (integration)
 
 (deftest contact-golden-scene
-  (flet ((f (name) (symbol-function (find-symbol (string name) :loom-box2d))))
+  (flet ((f (name) (symbol-function (find-symbol (string name) :loom-box2d/internal))))
     (with-ieee-arithmetic ()
       (let* ((world-id (funcall (f 'create-world) (default-world-def)))
              (world (funcall (f 'get-world-from-id) world-id))

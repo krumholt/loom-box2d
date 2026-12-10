@@ -15,20 +15,20 @@ ones of box2d and a first sleeping set)."
 (defun %hand-body (world id set-index &key (type +dynamic-body+) (flags 0))
   "Emplace body ID (the next one) in WORLD with a reset body sim in SET-INDEX
 (and an identity state if awake). Returns the body."
-  (let* ((body (loom-box2d::body-array-emplace (world-bodies world)))
+  (let* ((body (loom-box2d/internal::body-array-emplace (world-bodies world)))
          (set (solver-set-array-ref (world-solver-sets world) set-index))
-         (sim (reset-body-sim (loom-box2d::body-sim-array-emplace (solver-set-body-sims set)))))
+         (sim (reset-body-sim (loom-box2d/internal::body-sim-array-emplace (solver-set-body-sims set)))))
     (assert (= id (body-id-of body world)))
     ;; the id from the pool, as b2CreateBody (the validators count it)
-    (assert (= id (loom-box2d::alloc-id (loom-box2d::world-body-id-pool world))))
-    (setf (loom-box2d::body-sim-body-id sim) id)
+    (assert (= id (loom-box2d/internal::alloc-id (loom-box2d/internal::world-body-id-pool world))))
+    (setf (loom-box2d/internal::body-sim-body-id sim) id)
     (when (= set-index +awake-set+)
-      (let ((i (loom-box2d::body-state-array-emplace (solver-set-body-states set))))
-        (setf (body-state-values (loom-box2d::body-state-array-data (solver-set-body-states set)) i)
+      (let ((i (loom-box2d/internal::body-state-array-emplace (solver-set-body-states set))))
+        (setf (body-state-values (loom-box2d/internal::body-state-array-data (solver-set-body-states set)) i)
               (identity-body-state))))
     (setf (body-id body) id
           (body-set-index body) set-index
-          (body-local-index body) (1- (loom-box2d::body-sim-array-count (solver-set-body-sims set)))
+          (body-local-index body) (1- (loom-box2d/internal::body-sim-array-count (solver-set-body-sims set)))
           (body-type body) type
           (body-flags body) flags
           (body-head-shape-id body) +null-index+
@@ -42,7 +42,7 @@ ones of box2d and a first sleeping set)."
 
 (defun body-id-of (body world)
   "The index of BODY in WORLD-BODIES."
-  (position body (loom-box2d::body-array-data (world-bodies world))))
+  (position body (loom-box2d/internal::body-array-data (world-bodies world))))
 
 (defun %shape-from-list (list)
   "(type density GEOMETRY...) as printed by body-math.c, as a fresh SHAPE."
@@ -106,8 +106,8 @@ ones of box2d and a first sleeping set)."
       ;; the shape list, in list order
       (let ((shapes-array (world-shapes world)))
         (loop for s in shapes for k from 0
-              do (let ((shape (loom-box2d::shape-array-emplace shapes-array)))
-                   (loom-box2d::copy-shape-into shape (%shape-from-list s))
+              do (let ((shape (loom-box2d/internal::shape-array-emplace shapes-array)))
+                   (loom-box2d/internal::copy-shape-into shape (%shape-from-list s))
                    (setf (shape-id shape) k
                          (shape-body-id shape) 0
                          (shape-next-shape-id shape) (if (< (1+ k) (length shapes)) (1+ k) +null-index+))))
@@ -153,20 +153,20 @@ ones of box2d and a first sleeping set)."
                (with-ieee-arithmetic ()
                  (destructuring-bind (kind &rest a) op
                    (ecase kind
-                     (:impulse (apply #'loom-box2d::%%apply-linear-impulse world body a) nil)
+                     (:impulse (apply #'loom-box2d/internal::%%apply-linear-impulse world body a) nil)
                      (:impulse-center
-                      (apply #'loom-box2d::%%apply-linear-impulse-to-center world body a) nil)
+                      (apply #'loom-box2d/internal::%%apply-linear-impulse-to-center world body a) nil)
                      (:angular-impulse
-                      (apply #'loom-box2d::%%apply-angular-impulse world body a) nil)
-                     (:force (apply #'loom-box2d::%%apply-force world body a) nil)
+                      (apply #'loom-box2d/internal::%%apply-angular-impulse world body a) nil)
+                     (:force (apply #'loom-box2d/internal::%%apply-force world body a) nil)
                      (:local-point-velocity
                       (multiple-value-list
-                       (apply #'loom-box2d::%%local-point-velocity world body a)))
+                       (apply #'loom-box2d/internal::%%local-point-velocity world body a)))
                      (:world-point-velocity
                       (multiple-value-list
-                       (apply #'loom-box2d::%%world-point-velocity world body a)))
-                     (:target (apply #'loom-box2d::%%set-target-transform world body a) nil)
-                     (:set-mass-data (apply #'loom-box2d::%%set-mass-data world body a) nil)
+                       (apply #'loom-box2d/internal::%%world-point-velocity world body a)))
+                     (:target (apply #'loom-box2d/internal::%%set-target-transform world body a) nil)
+                     (:set-mass-data (apply #'loom-box2d/internal::%%set-mass-data world body a) nil)
                      (:update-mass (update-body-mass-data world body) nil))))))
         (is-named= name after (%dump-body world body))
         (is-named= name result got)))))
@@ -174,12 +174,12 @@ ones of box2d and a first sleeping set)."
 ;;; ------------------------------------------------------------ plain tests
 
 (deftest body-limit-velocity
-  (let ((a (loom-box2d::make-body-state-array)))
-    (loom-box2d::body-state-array-push a (values 3f0 4f0 0.5f0 0f0 0f0 0f0 1f0 0f0))
-    (loom-box2d::body-state-array-push a (values 0.3f0 0.4f0 0.5f0 0f0 0f0 0f0 1f0 0f0))
-    (let ((s (loom-box2d::body-state-array-data a)))
-      (loom-box2d::limit-velocity s 0 2.5f0)
-      (loom-box2d::limit-velocity s 1 2.5f0)
+  (let ((a (loom-box2d/internal::make-body-state-array)))
+    (loom-box2d/internal::body-state-array-push a (values 3f0 4f0 0.5f0 0f0 0f0 0f0 1f0 0f0))
+    (loom-box2d/internal::body-state-array-push a (values 0.3f0 0.4f0 0.5f0 0f0 0f0 0f0 1f0 0f0))
+    (let ((s (loom-box2d/internal::body-state-array-data a)))
+      (loom-box2d/internal::limit-velocity s 0 2.5f0)
+      (loom-box2d/internal::limit-velocity s 1 2.5f0)
       ;; C: maxLinearSpeed / sqrtf( v2 ) * v
       (let ((k (/ 2.5f0 (sqrt 25f0))))
         (is= (values (* k 3f0) (* k 4f0)) (body-state-linear-velocity s 0)))
@@ -187,11 +187,11 @@ ones of box2d and a first sleeping set)."
       (is= 0.5f0 (body-state-angular-velocity s 0)))))
 
 (deftest body-copy-name
-  (is= "" (loom-box2d::%copy-name nil))
-  (is= "abc" (loom-box2d::%copy-name "abc"))
-  (is= "0123456789" (loom-box2d::%copy-name "0123456789abcdef"))
-  (is= "ab" (loom-box2d::%copy-name (format nil "ab~ccd" (code-char 0))))
-  (is (typep (loom-box2d::%copy-name "x") 'simple-string)))
+  (is= "" (loom-box2d/internal::%copy-name nil))
+  (is= "abc" (loom-box2d/internal::%copy-name "abc"))
+  (is= "0123456789" (loom-box2d/internal::%copy-name "0123456789abcdef"))
+  (is= "ab" (loom-box2d/internal::%copy-name (format nil "ab~ccd" (code-char 0))))
+  (is (typep (loom-box2d/internal::%copy-name "x") 'simple-string)))
 
 (deftest body-sim-and-state-access
   (let* ((w (%hand-world 5))
@@ -206,13 +206,13 @@ ones of box2d and a first sleeping set)."
     (is= (values 1d6 -2d0 0.6f0 0.8f0) (get-body-transform w 2))
     (is= (make-body-id 3 3 7) (make-body-id* w 2))
     (is (eq (get-body-sim w sleeping)
-            (loom-box2d::body-sim-array-ref (solver-set-body-sims (solver-set-array-ref (world-solver-sets w) 4)) 0)))
+            (loom-box2d/internal::body-sim-array-ref (solver-set-body-sims (solver-set-array-ref (world-solver-sets w) 4)) 0)))
     (is= nil (nth-value 0 (get-body-state w static)))
     (is= nil (nth-value 0 (get-body-state w sleeping)))
     (is= 0 (nth-value 0 (get-body-state w awake0)))
     (is= 1 (nth-value 0 (get-body-state w awake1)))
     (is (eq (nth-value 1 (get-body-state w awake1))
-            (loom-box2d::body-state-array-data
+            (loom-box2d/internal::body-state-array-data
              (solver-set-body-states (solver-set-array-ref (world-solver-sets w) +awake-set+)))))
     ;; b2SyncBodyFlags: sim keeps its fast / time-of-impact bits, transient bits dropped
     (let ((sim (get-body-sim w awake1)))
@@ -229,12 +229,12 @@ ones of box2d and a first sleeping set)."
 (defun %hand-joint (world joint-id body-a body-b &key collide-connected)
   "Emplace joint JOINT-ID between bodies BODY-A and BODY-B, linked at the head
 of both bodies' joint lists as b2CreateJointInternal does."
-  (let* ((joint (loom-box2d::joint-array-emplace (world-joints world)))
+  (let* ((joint (loom-box2d/internal::joint-array-emplace (world-joints world)))
          (bodies (world-bodies world))
-         (a (loom-box2d::body-array-ref bodies body-a))
-         (b (loom-box2d::body-array-ref bodies body-b)))
-    (setf (loom-box2d::joint-joint-id joint) joint-id
-          (loom-box2d::joint-collide-connected joint) collide-connected)
+         (a (loom-box2d/internal::body-array-ref bodies body-a))
+         (b (loom-box2d/internal::body-array-ref bodies body-b)))
+    (setf (loom-box2d/internal::joint-joint-id joint) joint-id
+          (loom-box2d/internal::joint-collide-connected joint) collide-connected)
     (loop for body in (list a b) for edge from 0 for id in (list body-a body-b)
           do (setf (joint-edge-body-id joint edge) id
                    (joint-edge-prev-key joint edge) +null-index+
@@ -242,7 +242,7 @@ of both bodies' joint lists as b2CreateJointInternal does."
              (let ((key (logior (ash joint-id 1) edge)))
                (when (/= (body-head-joint-key body) +null-index+)
                  (let* ((head-key (body-head-joint-key body))
-                        (head (loom-box2d::joint-array-ref (world-joints world) (ash head-key -1))))
+                        (head (loom-box2d/internal::joint-array-ref (world-joints world) (ash head-key -1))))
                    (setf (joint-edge-prev-key head (logand head-key 1)) key)))
                (setf (body-head-joint-key body) key)
                (incf (body-joint-count body))))
@@ -277,28 +277,28 @@ of both bodies' joint lists as b2CreateJointInternal does."
   ;; the remove-swap of b2RemoveBodyFromIsland on an island that stays alive
   (let* ((w (%hand-world))
          (bodies (loop for i below 4 collect (%hand-body w i +awake-set+)))
-         (island (loom-box2d::island-array-emplace (world-islands w))))
+         (island (loom-box2d/internal::island-array-emplace (world-islands w))))
     (reset-island island)
-    (setf (loom-box2d::island-island-id island) 0
-          (loom-box2d::island-set-index island) +awake-set+)
+    (setf (loom-box2d/internal::island-island-id island) 0
+          (loom-box2d/internal::island-set-index island) +awake-set+)
     (loop for b in bodies for i from 0
-          do (loom-box2d::int-array-push (loom-box2d::island-bodies island) i)
+          do (loom-box2d/internal::int-array-push (loom-box2d/internal::island-bodies island) i)
              (setf (body-island-id b) 0 (body-island-index b) i))
-    (loom-box2d::remove-body-from-island w (second bodies))
-    (is= '(0 3 2) (coerce (subseq (loom-box2d::int-array-data (loom-box2d::island-bodies island)) 0 3)
+    (loom-box2d/internal::remove-body-from-island w (second bodies))
+    (is= '(0 3 2) (coerce (subseq (loom-box2d/internal::int-array-data (loom-box2d/internal::island-bodies island)) 0 3)
                           'list))
-    (is= 3 (loom-box2d::int-array-count (loom-box2d::island-bodies island)))
+    (is= 3 (loom-box2d/internal::int-array-count (loom-box2d/internal::island-bodies island)))
     (is= (values +null-index+ +null-index+)
          (values (body-island-id (second bodies)) (body-island-index (second bodies))))
     (is= 1 (body-island-index (fourth bodies)))
     ;; removing the last element moves it onto itself
-    (loom-box2d::remove-body-from-island w (third bodies))
-    (is= '(0 3) (coerce (subseq (loom-box2d::int-array-data (loom-box2d::island-bodies island)) 0 2)
+    (loom-box2d/internal::remove-body-from-island w (third bodies))
+    (is= '(0 3) (coerce (subseq (loom-box2d/internal::int-array-data (loom-box2d/internal::island-bodies island)) 0 2)
                         'list))
     (is= 1 (body-island-index (fourth bodies)))
     ;; a body without island is left alone
-    (loom-box2d::remove-body-from-island w (second bodies))
-    (is= 2 (loom-box2d::int-array-count (loom-box2d::island-bodies island)))))
+    (loom-box2d/internal::remove-body-from-island w (second bodies))
+    (is= 2 (loom-box2d/internal::int-array-count (loom-box2d/internal::island-bodies island)))))
 
 (deftest body-update-mass-no-allocation
   ;; b2UpdateBodyMassData on a dynamic body without shapes and the impulse
@@ -307,11 +307,11 @@ of both bodies' joint lists as b2CreateJointInternal does."
          (b (%hand-body w 0 +awake-set+)))
     (setf (world-max-linear-speed w) 4f0)
     (update-body-mass-data w b)
-    (loom-box2d::%%apply-linear-impulse w b 1f0 2f0 3d0 4d0 t)
+    (loom-box2d/internal::%%apply-linear-impulse w b 1f0 2f0 3d0 4d0 t)
     (is-non-consing ()
       (update-body-mass-data w b)
-      (loom-box2d::%%apply-linear-impulse w b 1f0 2f0 3d0 4d0 t)
-      (loom-box2d::%%apply-angular-impulse w b 0.5f0 t))))
+      (loom-box2d/internal::%%apply-linear-impulse w b 1f0 2f0 3d0 4d0 t)
+      (loom-box2d/internal::%%apply-angular-impulse w b 0.5f0 t))))
 
 ;;; ------------------------------------------------------------ golden: the public API
 ;;; tests/golden/body-api.c: a script of API calls on one world, with a dump of
@@ -319,13 +319,13 @@ of both bodies' joint lists as b2CreateJointInternal does."
 
 (defun %ext (name &rest args)
   "Call the LOOM-BOX2D function NAME (of another file, maybe not loaded yet)."
-  (apply (symbol-function (find-symbol (string name) :loom-box2d)) args))
+  (apply (symbol-function (find-symbol (string name) :loom-box2d/internal)) args))
 
 (defun %api-dump-bodies (world)
   (cons :bodies
         (loop with bodies = (world-bodies world)
-              for i below (loom-box2d::body-array-count bodies)
-              collect (let ((b (loom-box2d::body-array-ref bodies i)))
+              for i below (loom-box2d/internal::body-array-count bodies)
+              collect (let ((b (loom-box2d/internal::body-array-ref bodies i)))
                         (list (body-id b) (body-generation b) (body-set-index b) (body-local-index b)
                               (body-head-contact-key b) (body-contact-count b)
                               (body-head-shape-id b) (body-shape-count b) (body-head-chain-id b)
@@ -336,7 +336,7 @@ of both bodies' joint lists as b2CreateJointInternal does."
                               (body-name b))))))
 
 (defun %int-array-list (a)
-  (coerce (subseq (loom-box2d::int-array-data a) 0 (loom-box2d::int-array-count a)) 'list))
+  (coerce (subseq (loom-box2d/internal::int-array-data a) 0 (loom-box2d/internal::int-array-count a)) 'list))
 
 (defun %api-dump-pool (world)
   (let ((pool (world-body-id-pool world)))
@@ -345,16 +345,16 @@ of both bodies' joint lists as b2CreateJointInternal does."
 (defun %api-dump-sets (world)
   (cons :sets
         (loop with sets = (world-solver-sets world)
-              for i below (loom-box2d::solver-set-array-count sets)
+              for i below (loom-box2d/internal::solver-set-array-count sets)
               collect
-              (let* ((set (loom-box2d::solver-set-array-ref sets i))
+              (let* ((set (loom-box2d/internal::solver-set-array-ref sets i))
                      (sims (solver-set-body-sims set))
                      (states (solver-set-body-states set))
-                     (data (loom-box2d::body-state-array-data states)))
+                     (data (loom-box2d/internal::body-state-array-data states)))
                 (list (solver-set-set-index set)
-                      (loop for k below (loom-box2d::body-sim-array-count sims)
-                            collect (let ((s (loom-box2d::body-sim-array-ref sims k)))
-                                      (append (list (loom-box2d::body-sim-body-id s))
+                      (loop for k below (loom-box2d/internal::body-sim-array-count sims)
+                            collect (let ((s (loom-box2d/internal::body-sim-array-ref sims k)))
+                                      (append (list (loom-box2d/internal::body-sim-body-id s))
                                               (multiple-value-list (body-sim-transform s))
                                               (multiple-value-list (body-sim-center s))
                                               (multiple-value-list (body-sim-rotation0 s))
@@ -366,27 +366,27 @@ of both bodies' joint lists as b2CreateJointInternal does."
                                                     (body-sim-max-extent s) (body-sim-linear-damping s)
                                                     (body-sim-angular-damping s) (body-sim-gravity-scale s)
                                                     (body-sim-flags s)))))
-                      (loop for k below (loom-box2d::body-state-array-count states)
+                      (loop for k below (loom-box2d/internal::body-state-array-count states)
                             collect (append (multiple-value-list (body-state-linear-velocity data k))
                                             (list (body-state-angular-velocity data k)
                                                   (body-state-flags data k))
                                             (multiple-value-list (body-state-delta-position data k))
                                             (multiple-value-list (body-state-delta-rotation data k))))
                       (%int-array-list (solver-set-island-sims set))
-                      (loom-box2d::contact-sim-array-count (solver-set-contact-sims set))
-                      (loom-box2d::joint-sim-array-count (solver-set-joint-sims set)))))))
+                      (loom-box2d/internal::contact-sim-array-count (solver-set-contact-sims set))
+                      (loom-box2d/internal::joint-sim-array-count (solver-set-joint-sims set)))))))
 
 (defun %api-dump-islands (world)
   (cons :islands
         (loop with islands = (world-islands world)
-              for i below (loom-box2d::island-array-count islands)
-              collect (let ((island (loom-box2d::island-array-ref islands i)))
-                        (list (loom-box2d::island-island-id island) (loom-box2d::island-set-index island)
-                              (loom-box2d::island-local-index island)
-                              (loom-box2d::island-constraint-remove-count island)
-                              (%int-array-list (loom-box2d::island-bodies island))
-                              (loom-box2d::contact-link-array-count (loom-box2d::island-contacts island))
-                              (loom-box2d::joint-link-array-count (loom-box2d::island-joints island)))))))
+              for i below (loom-box2d/internal::island-array-count islands)
+              collect (let ((island (loom-box2d/internal::island-array-ref islands i)))
+                        (list (loom-box2d/internal::island-island-id island) (loom-box2d/internal::island-set-index island)
+                              (loom-box2d/internal::island-local-index island)
+                              (loom-box2d/internal::island-constraint-remove-count island)
+                              (%int-array-list (loom-box2d/internal::island-bodies island))
+                              (loom-box2d/internal::contact-link-array-count (loom-box2d/internal::island-contacts island))
+                              (loom-box2d/internal::joint-link-array-count (loom-box2d/internal::island-joints island)))))))
 
 (defun %api-getters (handle id)
   "Every public getter of body.c on body ID, as dumpGetters prints them."

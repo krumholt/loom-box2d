@@ -14,7 +14,7 @@
 ;;;; never written by box2d's mover joint (they stay as created).
 ;;;; B2_REC_* (recording) is not ported (the mover joint has no debug draw).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prepare-mover-joint warm-start-mover-joint solve-mover-joint

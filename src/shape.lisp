@@ -35,7 +35,7 @@
 ;;;; DATA-MODEL.md 4.15), so creation clears them and destruction clears them
 ;;;; instead of freeing.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(;; shape.h

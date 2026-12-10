@@ -20,53 +20,53 @@ expanded to their raw slots, a bit vector to booleans)."
                    (list v))))
 
 (defun %joint-member (sim)
-  (ecase (b2::joint-sim-type sim)
-    (:distance (b2::joint-sim-distance-joint sim))
+  (ecase (loom-box2d/internal::joint-sim-type sim)
+    (:distance (loom-box2d/internal::joint-sim-distance-joint sim))
     (:filter nil)
-    (:motor (b2::joint-sim-motor-joint sim))
-    (:mover (b2::joint-sim-mover-joint sim))
-    (:pogo (b2::joint-sim-pogo-joint sim))
-    (:prismatic (b2::joint-sim-prismatic-joint sim))
-    (:revolute (b2::joint-sim-revolute-joint sim))
-    (:weld (b2::joint-sim-weld-joint sim))
-    (:wheel (b2::joint-sim-wheel-joint sim))
-    (:motion-lock (b2::joint-sim-motion-lock-joint sim))))
+    (:motor (loom-box2d/internal::joint-sim-motor-joint sim))
+    (:mover (loom-box2d/internal::joint-sim-mover-joint sim))
+    (:pogo (loom-box2d/internal::joint-sim-pogo-joint sim))
+    (:prismatic (loom-box2d/internal::joint-sim-prismatic-joint sim))
+    (:revolute (loom-box2d/internal::joint-sim-revolute-joint sim))
+    (:weld (loom-box2d/internal::joint-sim-weld-joint sim))
+    (:wheel (loom-box2d/internal::joint-sim-wheel-joint sim))
+    (:motion-lock (loom-box2d/internal::joint-sim-motion-lock-joint sim))))
 
 (defun %dump-joint-sim (s)
   "JOINTSIM as printed by joint.c."
-  (append (list (b2::joint-sim-joint-id s) (b2::joint-sim-body-id-a s) (b2::joint-sim-body-id-b s)
-                (%joint-type-code (b2::joint-sim-type s)))
-          (multiple-value-list (b2::joint-sim-local-frame-a s))
-          (multiple-value-list (b2::joint-sim-local-frame-b s))
-          (list (b2::joint-sim-inv-mass-a s) (b2::joint-sim-inv-mass-b s)
-                (b2::joint-sim-inv-i-a s) (b2::joint-sim-inv-i-b s)
-                (b2::joint-sim-constraint-hertz s) (b2::joint-sim-constraint-damping-ratio s))
-          (multiple-value-list (b2::joint-sim-constraint-softness s))
-          (list (b2::joint-sim-force-threshold s) (b2::joint-sim-torque-threshold s))
+  (append (list (loom-box2d/internal::joint-sim-joint-id s) (loom-box2d/internal::joint-sim-body-id-a s) (loom-box2d/internal::joint-sim-body-id-b s)
+                (%joint-type-code (loom-box2d/internal::joint-sim-type s)))
+          (multiple-value-list (loom-box2d/internal::joint-sim-local-frame-a s))
+          (multiple-value-list (loom-box2d/internal::joint-sim-local-frame-b s))
+          (list (loom-box2d/internal::joint-sim-inv-mass-a s) (loom-box2d/internal::joint-sim-inv-mass-b s)
+                (loom-box2d/internal::joint-sim-inv-i-a s) (loom-box2d/internal::joint-sim-inv-i-b s)
+                (loom-box2d/internal::joint-sim-constraint-hertz s) (loom-box2d/internal::joint-sim-constraint-damping-ratio s))
+          (multiple-value-list (loom-box2d/internal::joint-sim-constraint-softness s))
+          (list (loom-box2d/internal::joint-sim-force-threshold s) (loom-box2d/internal::joint-sim-torque-threshold s))
           (let ((m (%joint-member s))) (and m (%struct-slot-values m)))))
 
 (defun %dump-joint-sims (array)
-  (loop for k below (b2::joint-sim-array-count array)
-        collect (%dump-joint-sim (b2::joint-sim-array-ref array k))))
+  (loop for k below (loom-box2d/internal::joint-sim-array-count array)
+        collect (%dump-joint-sim (loom-box2d/internal::joint-sim-array-ref array k))))
 
 (defun %joint-dump-joints (w)
   (let ((joints (world-joints w)) (pool (world-joint-id-pool w)))
     (list (cons :joints
-                (loop for i below (b2::joint-array-count joints)
-                      collect (let ((j (b2::joint-array-ref joints i)))
-                                (list (b2::joint-joint-id j) (b2::joint-generation j) (b2::joint-set-index j)
-                                      (b2::joint-color-index j) (b2::joint-local-index j)
+                (loop for i below (loom-box2d/internal::joint-array-count joints)
+                      collect (let ((j (loom-box2d/internal::joint-array-ref joints i)))
+                                (list (loom-box2d/internal::joint-joint-id j) (loom-box2d/internal::joint-generation j) (loom-box2d/internal::joint-set-index j)
+                                      (loom-box2d/internal::joint-color-index j) (loom-box2d/internal::joint-local-index j)
                                       (joint-edge-body-id j 0) (joint-edge-prev-key j 0) (joint-edge-next-key j 0)
                                       (joint-edge-body-id j 1) (joint-edge-prev-key j 1) (joint-edge-next-key j 1)
-                                      (b2::joint-island-id j) (b2::joint-island-index j) (b2::joint-draw-scale j)
-                                      (%joint-type-code (b2::joint-type j)) (b2::joint-collide-connected j)))))
+                                      (loom-box2d/internal::joint-island-id j) (loom-box2d/internal::joint-island-index j) (loom-box2d/internal::joint-draw-scale j)
+                                      (%joint-type-code (loom-box2d/internal::joint-type j)) (loom-box2d/internal::joint-collide-connected j)))))
           (list :jpool (id-pool-next-index pool) (%int-array-list (id-pool-free-array pool))))))
 
 (defun %joint-dump-bodies (w)
   (cons :bodies
         (loop with bodies = (world-bodies w)
-              for i below (b2::body-array-count bodies)
-              collect (let ((b (b2::body-array-ref bodies i)))
+              for i below (loom-box2d/internal::body-array-count bodies)
+              collect (let ((b (loom-box2d/internal::body-array-ref bodies i)))
                         (list (body-id b) (body-set-index b) (body-local-index b) (body-head-joint-key b)
                               (body-joint-count b) (body-island-id b) (body-island-index b)
                               (body-head-contact-key b) (body-contact-count b))))))
@@ -74,67 +74,67 @@ expanded to their raw slots, a bit vector to booleans)."
 (defun %joint-dump-sets (w)
   (cons :sets
         (loop with sets = (world-solver-sets w)
-              for i below (b2::solver-set-array-count sets)
-              collect (let* ((set (b2::solver-set-array-ref sets i))
+              for i below (loom-box2d/internal::solver-set-array-count sets)
+              collect (let* ((set (loom-box2d/internal::solver-set-array-ref sets i))
                              (sims (solver-set-body-sims set)))
                         (list (solver-set-set-index set)
-                              (loop for k below (b2::body-sim-array-count sims)
-                                    collect (b2::body-sim-body-id (b2::body-sim-array-ref sims k)))
+                              (loop for k below (loom-box2d/internal::body-sim-array-count sims)
+                                    collect (loom-box2d/internal::body-sim-body-id (loom-box2d/internal::body-sim-array-ref sims k)))
                               (%int-array-list (solver-set-island-sims set))
-                              (b2::contact-sim-array-count (solver-set-contact-sims set))
+                              (loom-box2d/internal::contact-sim-array-count (solver-set-contact-sims set))
                               (%dump-joint-sims (solver-set-joint-sims set)))))))
 
 (defun %joint-dump-colors (w)
   (cons :colors
         (loop for i below +graph-color-count+
               collect (let* ((color (graph-color (world-constraint-graph w) i))
-                             (bits (b2::graph-color-body-set color)))
+                             (bits (loom-box2d/internal::graph-color-body-set color)))
                         (list i
                               (loop for k below (* 64 (bit-set-block-count bits))
                                     when (get-bit bits k) collect k)
-                              (%dump-joint-sims (b2::graph-color-joint-sims color)))))))
+                              (%dump-joint-sims (loom-box2d/internal::graph-color-joint-sims color)))))))
 
 (defun %joint-dump-islands (w)
   (cons :islands
         (loop with islands = (world-islands w)
-              for i below (b2::island-array-count islands)
-              collect (let* ((island (b2::island-array-ref islands i))
-                             (links (b2::island-joints island))
-                             (data (b2::joint-link-array-data links)))
-                        (list (b2::island-island-id island) (b2::island-set-index island)
-                              (b2::island-local-index island) (b2::island-constraint-remove-count island)
-                              (%int-array-list (b2::island-bodies island))
-                              (b2::contact-link-array-count (b2::island-contacts island))
-                              (loop for k below (b2::joint-link-array-count links)
-                                    collect (multiple-value-list (b2::joint-link-aref data k))))))))
+              for i below (loom-box2d/internal::island-array-count islands)
+              collect (let* ((island (loom-box2d/internal::island-array-ref islands i))
+                             (links (loom-box2d/internal::island-joints island))
+                             (data (loom-box2d/internal::joint-link-array-data links)))
+                        (list (loom-box2d/internal::island-island-id island) (loom-box2d/internal::island-set-index island)
+                              (loom-box2d/internal::island-local-index island) (loom-box2d/internal::island-constraint-remove-count island)
+                              (%int-array-list (loom-box2d/internal::island-bodies island))
+                              (loom-box2d/internal::contact-link-array-count (loom-box2d/internal::island-contacts island))
+                              (loop for k below (loom-box2d/internal::joint-link-array-count links)
+                                    collect (multiple-value-list (loom-box2d/internal::joint-link-aref data k))))))))
 
 (defun %joint-dump-contacts (w)
   (let ((pool (world-contact-id-pool w)) (contacts (world-contacts w)))
     (list* :contacts (id-pool-next-index pool) (%int-array-list (id-pool-free-array pool))
-           (loop for i below (b2::contact-array-count contacts)
-                 collect (let ((c (b2::contact-array-ref contacts i)))
-                           (list (b2::contact-contact-id c) (b2::contact-set-index c) (b2::contact-color-index c)
-                                 (b2::contact-local-index c)
+           (loop for i below (loom-box2d/internal::contact-array-count contacts)
+                 collect (let ((c (loom-box2d/internal::contact-array-ref contacts i)))
+                           (list (loom-box2d/internal::contact-contact-id c) (loom-box2d/internal::contact-set-index c) (loom-box2d/internal::contact-color-index c)
+                                 (loom-box2d/internal::contact-local-index c)
                                  (contact-edge-body-id c 0) (contact-edge-prev-key c 0) (contact-edge-next-key c 0)
                                  (contact-edge-body-id c 1) (contact-edge-prev-key c 1) (contact-edge-next-key c 1)
-                                 (b2::contact-island-id c) (b2::contact-island-index c)
-                                 (b2::contact-shape-id-a c) (b2::contact-shape-id-b c) (b2::contact-flags c)))))))
+                                 (loom-box2d/internal::contact-island-id c) (loom-box2d/internal::contact-island-index c)
+                                 (loom-box2d/internal::contact-shape-id-a c) (loom-box2d/internal::contact-shape-id-b c) (loom-box2d/internal::contact-flags c)))))))
 
 (defun %joint-leaf (w proxy-key)
   "The tree and leaf node of PROXY-KEY."
-  (let ((tree (b2::broad-phase-tree (world-broad-phase w) (b2::proxy-type proxy-key))))
-    (values tree (aref (b2::tree-proxy-nodes tree) (b2::proxy-id proxy-key)))))
+  (let ((tree (loom-box2d/internal::broad-phase-tree (world-broad-phase w) (loom-box2d/internal::proxy-type proxy-key))))
+    (values tree (aref (loom-box2d/internal::tree-proxy-nodes tree) (loom-box2d/internal::proxy-id proxy-key)))))
 
 (defun %joint-dump-shapes (w)
   (cons :shapes
         (loop with shapes = (world-shapes w)
-              for i below (b2::shape-array-count shapes)
-              collect (let* ((s (b2::shape-array-ref shapes i))
-                             (key (b2::shape-proxy-key s)))
-                        (list (b2::shape-id s) key
-                              (and (/= (b2::shape-id s) +null-index+) (/= key +null-index+)
+              for i below (loom-box2d/internal::shape-array-count shapes)
+              collect (let* ((s (loom-box2d/internal::shape-array-ref shapes i))
+                             (key (loom-box2d/internal::shape-proxy-key s)))
+                        (list (loom-box2d/internal::shape-id s) key
+                              (and (/= (loom-box2d/internal::shape-id s) +null-index+) (/= key +null-index+)
                                    (multiple-value-bind (tree node) (%joint-leaf w key)
-                                     (b2::moved-flag-p (aref (b2::tree-flags tree) node)))))))))
+                                     (loom-box2d/internal::moved-flag-p (aref (loom-box2d/internal::tree-flags tree) node)))))))))
 
 (defun %strip-world0 (id)
   "A body id without its world index (the golden world is world 0; earlier
@@ -168,7 +168,7 @@ world id replaced by :WORLD (see %JOINT-GETTERS)."
 (defun %joint-def-from-op (type-code args body-ids)
   "A joint def of TYPE-CODE from the (:joint ...) record arguments after the type."
   (let* ((type (nth type-code *joint-type-codes*))
-         (def (funcall (find-symbol (format nil "DEFAULT-~a-JOINT-DEF" type) :loom-box2d))))
+         (def (funcall (find-symbol (format nil "DEFAULT-~a-JOINT-DEF" type) :loom-box2d/internal))))
     (destructuring-bind (ha hb lax lay lac las lbx lby lbc lbs fthr tthr hz dr ds collide &rest fields) args
       (setf (joint-def-body-id-a def) (aref body-ids ha)
             (joint-def-body-id-b def) (aref body-ids hb)
@@ -218,19 +218,19 @@ world id replaced by :WORLD (see %JOINT-GETTERS)."
              (create-circle-shape (aref bodies h) (default-shape-def) circle))))
         (:contact
          (let ((shapes (world-shapes w)))
-           (create-contact w (b2::shape-array-ref shapes (first a)) (b2::shape-array-ref shapes (second a)))))
+           (create-contact w (loom-box2d/internal::shape-array-ref shapes (first a)) (loom-box2d/internal::shape-array-ref shapes (second a)))))
         (:clear-moved
          (let ((shapes (world-shapes w)))
-           (dotimes (i (b2::shape-array-count shapes))
-             (let ((s (b2::shape-array-ref shapes i)))
-               (unless (or (= (b2::shape-id s) +null-index+) (= (b2::shape-proxy-key s) +null-index+))
-                 (multiple-value-bind (tree node) (%joint-leaf w (b2::shape-proxy-key s))
-                   (setf (aref (b2::tree-flags tree) node)
-                         (logandc2 (aref (b2::tree-flags tree) node) b2::+moved-node+))))))))
+           (dotimes (i (loom-box2d/internal::shape-array-count shapes))
+             (let ((s (loom-box2d/internal::shape-array-ref shapes i)))
+               (unless (or (= (loom-box2d/internal::shape-id s) +null-index+) (= (loom-box2d/internal::shape-proxy-key s) +null-index+))
+                 (multiple-value-bind (tree node) (%joint-leaf w (loom-box2d/internal::shape-proxy-key s))
+                   (setf (aref (loom-box2d/internal::tree-flags tree) node)
+                         (logandc2 (aref (loom-box2d/internal::tree-flags tree) node) loom-box2d/internal::+moved-node+))))))))
         (:joint
          (multiple-value-bind (type def) (%joint-def-from-op (first a) (rest a) bodies)
            (vector-push-extend
-            (funcall (find-symbol (format nil "CREATE-~a-JOINT" type) :loom-box2d) world-id def)
+            (funcall (find-symbol (format nil "CREATE-~a-JOINT" type) :loom-box2d/internal) world-id def)
             joints)))
         (:frames
          (destructuring-bind (h ax ay ac as bx by bc bs) a
@@ -250,7 +250,7 @@ world id replaced by :WORLD (see %JOINT-GETTERS)."
          (let ((body-index (1- (body-id-index1 (aref bodies (first a))))))
            (loop for h below (length joints)
                  for id = (aref joints h)
-                 when (and id (let ((j (b2::joint-array-ref (world-joints w) (1- (joint-id-index1 id)))))
+                 when (and id (let ((j (loom-box2d/internal::joint-array-ref (world-joints w) (1- (joint-id-index1 id)))))
                                 (or (= (joint-edge-body-id j 0) body-index)
                                     (= (joint-edge-body-id j 1) body-index))))
                    do (setf (aref joints h) nil)))
@@ -301,32 +301,32 @@ world id replaced by :WORLD (see %JOINT-GETTERS)."
 (defun %filter-sim (joint-id &key (force +flt-max+) (torque +flt-max+) (hertz 60f0) (damping 2f0))
   (let ((s (make-joint-sim)))
     (reset-joint-sim s :filter)
-    (setf (b2::joint-sim-joint-id s) joint-id
-          (b2::joint-sim-force-threshold s) force
-          (b2::joint-sim-torque-threshold s) torque
-          (b2::joint-sim-constraint-hertz s) hertz
-          (b2::joint-sim-constraint-damping-ratio s) damping)
+    (setf (loom-box2d/internal::joint-sim-joint-id s) joint-id
+          (loom-box2d/internal::joint-sim-force-threshold s) force
+          (loom-box2d/internal::joint-sim-torque-threshold s) torque
+          (loom-box2d/internal::joint-sim-constraint-hertz s) hertz
+          (loom-box2d/internal::joint-sim-constraint-damping-ratio s) damping)
     s))
 
 (deftest joint-reaction
   ;; b2GetJointReaction from hand-set impulses
   (let ((s (make-joint-sim)))
     (reset-joint-sim s :distance)
-    (let ((j (b2::joint-sim-distance-joint s)))
-      (setf (b2::distance-joint-impulse j) 1.5f0 (b2::distance-joint-lower-impulse j) 0.25f0
-            (b2::distance-joint-upper-impulse j) 4f0 (b2::distance-joint-motor-impulse j) 0.125f0))
+    (let ((j (loom-box2d/internal::joint-sim-distance-joint s)))
+      (setf (loom-box2d/internal::distance-joint-impulse j) 1.5f0 (loom-box2d/internal::distance-joint-lower-impulse j) 0.25f0
+            (loom-box2d/internal::distance-joint-upper-impulse j) 4f0 (loom-box2d/internal::distance-joint-motor-impulse j) 0.125f0))
     (is= (values (* (abs (+ (- (+ 1.5f0 0.25f0) 4f0) 0.125f0)) 60f0) 0f0) (get-joint-reaction s 60f0))
     (reset-joint-sim s :revolute)
-    (let ((j (b2::joint-sim-revolute-joint s)))
-      (setf (b2::revolute-joint-linear-impulse j) (values 3f0 4f0)
-            (b2::revolute-joint-motor-impulse j) 1f0 (b2::revolute-joint-lower-impulse j) 0.5f0
-            (b2::revolute-joint-upper-impulse j) 2f0))
+    (let ((j (loom-box2d/internal::joint-sim-revolute-joint s)))
+      (setf (loom-box2d/internal::revolute-joint-linear-impulse j) (values 3f0 4f0)
+            (loom-box2d/internal::revolute-joint-motor-impulse j) 1f0 (loom-box2d/internal::revolute-joint-lower-impulse j) 0.5f0
+            (loom-box2d/internal::revolute-joint-upper-impulse j) 2f0))
     (is= (values (* 5f0 30f0) (* 0.5f0 30f0)) (get-joint-reaction s 30f0))
     (reset-joint-sim s :wheel)
-    (let ((j (b2::joint-sim-wheel-joint s)))
-      (setf (b2::wheel-joint-perp-impulse j) 0.3f0 (b2::wheel-joint-spring-impulse j) 0.2f0
-            (b2::wheel-joint-lower-impulse j) 0.1f0 (b2::wheel-joint-upper-impulse j) 0.05f0
-            (b2::wheel-joint-motor-impulse j) -2f0))
+    (let ((j (loom-box2d/internal::joint-sim-wheel-joint s)))
+      (setf (loom-box2d/internal::wheel-joint-perp-impulse j) 0.3f0 (loom-box2d/internal::wheel-joint-spring-impulse j) 0.2f0
+            (loom-box2d/internal::wheel-joint-lower-impulse j) 0.1f0 (loom-box2d/internal::wheel-joint-upper-impulse j) 0.05f0
+            (loom-box2d/internal::wheel-joint-motor-impulse j) -2f0))
     (let ((axial (- (+ 0.2f0 0.1f0) 0.05f0)))
       (is= (values (* (sqrt (+ (* 0.3f0 0.3f0) (* axial axial))) 10f0) (* 2f0 10f0))
            (get-joint-reaction s 10f0)))
@@ -336,21 +336,21 @@ world id replaced by :WORLD (see %JOINT-GETTERS)."
 (defun %joint-step-context (world colors)
   "A step context over WORLD's graph with prepare spans over COLORS (a list of
 color indices, in order), as b2SolverStage_PrepareJoints lays them out."
-  (let ((ctx (b2::make-step-context)))
-    (setf (b2::step-context-world ctx) world
-          (b2::step-context-graph ctx) (world-constraint-graph world)
-          (b2::step-context-h ctx) (/ 1f0 240f0)
-          (b2::step-context-inv-h ctx) 240f0)
-    (let ((spans (b2::step-context-joint-prepare-spans ctx)) (start 0) (k 0))
+  (let ((ctx (loom-box2d/internal::make-step-context)))
+    (setf (loom-box2d/internal::step-context-world ctx) world
+          (loom-box2d/internal::step-context-graph ctx) (world-constraint-graph world)
+          (loom-box2d/internal::step-context-h ctx) (/ 1f0 240f0)
+          (loom-box2d/internal::step-context-inv-h ctx) 240f0)
+    (let ((spans (loom-box2d/internal::step-context-joint-prepare-spans ctx)) (start 0) (k 0))
       (dolist (c colors)
-        (let ((sims (b2::graph-color-joint-sims (graph-color (world-constraint-graph world) c)))
+        (let ((sims (loom-box2d/internal::graph-color-joint-sims (graph-color (world-constraint-graph world) c)))
               (span (svref spans k)))
-          (setf (b2::joint-span-start span) start
-                (b2::joint-span-count span) (b2::joint-sim-array-count sims)
-                (b2::joint-span-joints span) sims)
-          (incf start (b2::joint-sim-array-count sims))
+          (setf (loom-box2d/internal::joint-span-start span) start
+                (loom-box2d/internal::joint-span-count span) (loom-box2d/internal::joint-sim-array-count sims)
+                (loom-box2d/internal::joint-span-joints span) sims)
+          (incf start (loom-box2d/internal::joint-sim-array-count sims))
           (incf k)))
-      (setf (b2::joint-span-start (svref spans k)) start))
+      (setf (loom-box2d/internal::joint-span-start (svref spans k)) start))
     ctx))
 
 (deftest joint-solver-dispatch
@@ -358,44 +358,44 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
   ;; prepare / solve tasks can be checked on a hand-built graph
   (let* ((w (%hand-world))
          (graph (world-constraint-graph w)))
-    (b2::task-context-array-emplace (world-task-contexts w))
+    (loom-box2d/internal::task-context-array-emplace (world-task-contexts w))
     (loop for (color . ids) in '((0 0 1 2) (3 3) (5 4 5))
           do (dolist (id ids)
-               (b2::copy-joint-sim-into
-                (b2::joint-sim-array-emplace (b2::graph-color-joint-sims (graph-color graph color)))
+               (loom-box2d/internal::copy-joint-sim-into
+                (loom-box2d/internal::joint-sim-array-emplace (loom-box2d/internal::graph-color-joint-sims (graph-color graph color)))
                 (%filter-sim id :hertz (float (* 50 (1+ id)) 1f0) :damping 0.5f0
                                 :force (if (= id 4) 0f0 +flt-max+)
                                 :torque (if (= id 1) 1f0 +flt-max+)))))
     (let ((ctx (%joint-step-context w '(0 3 5)))
-          (block (b2::make-solver-block)))
+          (block (loom-box2d/internal::make-solver-block)))
       ;; a block spanning colors 0 (from its second joint), 3 and 5 (first joint)
-      (setf (b2::solver-block-start-index block) 1 (b2::solver-block-count block) 4)
+      (setf (loom-box2d/internal::solver-block-start-index block) 1 (loom-box2d/internal::solver-block-count block) 4)
       (with-ieee-arithmetic ()
         (prepare-joints-task block ctx))
-      (flet ((sim (color i) (b2::joint-sim-array-ref (b2::graph-color-joint-sims (graph-color graph color)) i)))
-        (is= (values 0f0 0f0 0f0) (b2::joint-sim-constraint-softness (sim 0 0)))
+      (flet ((sim (color i) (loom-box2d/internal::joint-sim-array-ref (loom-box2d/internal::graph-color-joint-sims (graph-color graph color)) i)))
+        (is= (values 0f0 0f0 0f0) (loom-box2d/internal::joint-sim-constraint-softness (sim 0 0)))
         (loop for (color i id) in '((0 1 1) (0 2 2) (3 0 3) (5 0 4))
               do (is= (make-soft (min-float (float (* 50 (1+ id)) 1f0) (* 0.25f0 240f0)) 0.5f0 (/ 1f0 240f0))
-                      (b2::joint-sim-constraint-softness (sim color i))))
-        (is= (values 0f0 0f0 0f0) (b2::joint-sim-constraint-softness (sim 5 1)))
+                      (loom-box2d/internal::joint-sim-constraint-softness (sim color i))))
+        (is= (values 0f0 0f0 0f0) (loom-box2d/internal::joint-sim-constraint-softness (sim 5 1)))
         ;; overflow prepare
-        (b2::copy-joint-sim-into
-         (b2::joint-sim-array-emplace (b2::graph-color-joint-sims (graph-color graph b2::+overflow-index+)))
+        (loom-box2d/internal::copy-joint-sim-into
+         (loom-box2d/internal::joint-sim-array-emplace (loom-box2d/internal::graph-color-joint-sims (graph-color graph loom-box2d/internal::+overflow-index+)))
          (%filter-sim 9 :hertz 10f0 :damping 1f0))
         (with-ieee-arithmetic () (prepare-joints-overflow ctx))
         (is= (make-soft 10f0 1f0 (/ 1f0 240f0))
-             (b2::joint-sim-constraint-softness (sim b2::+overflow-index+ 0)))
+             (loom-box2d/internal::joint-sim-constraint-softness (sim loom-box2d/internal::+overflow-index+ 0)))
         ;; solve: only with use-bias, joints with a finite threshold reached are flagged
-        (let ((bits (b2::task-context-joint-state-bit-set (b2::task-context-array-ref (world-task-contexts w) 0))))
+        (let ((bits (loom-box2d/internal::task-context-joint-state-bit-set (loom-box2d/internal::task-context-array-ref (world-task-contexts w) 0))))
           ;; b2SolverStep sizes the bit set to the joint id capacity each step
           (set-bit-count-and-clear bits 64)
-          (setf (b2::solver-block-color-index block) 0 (b2::solver-block-start-index block) 0
-                (b2::solver-block-count block) 3)
+          (setf (loom-box2d/internal::solver-block-color-index block) 0 (loom-box2d/internal::solver-block-start-index block) 0
+                (loom-box2d/internal::solver-block-count block) 3)
           (solve-joints-task block ctx nil 0)
           (is= nil (get-bit bits 1))
           (solve-joints-task block ctx t 0)
           (is= '(nil nil nil) (list (get-bit bits 0) (get-bit bits 1) (get-bit bits 2)))
-          (setf (b2::solver-block-color-index block) 5 (b2::solver-block-count block) 2)
+          (setf (loom-box2d/internal::solver-block-color-index block) 5 (loom-box2d/internal::solver-block-count block) 2)
           (solve-joints-task block ctx t 0)
           (is= '(t nil) (list (get-bit bits 4) (get-bit bits 5)))
           (warm-start-joints-task block ctx)
@@ -404,10 +404,10 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
           ;; the dispatch does not allocate
           (with-ieee-arithmetic ()
             (is-non-consing (:name joint-dispatch)
-              (setf (b2::solver-block-color-index block) 0 (b2::solver-block-start-index block) 1
-                    (b2::solver-block-count block) 4)
+              (setf (loom-box2d/internal::solver-block-color-index block) 0 (loom-box2d/internal::solver-block-start-index block) 1
+                    (loom-box2d/internal::solver-block-count block) 4)
               (prepare-joints-task block ctx)
-              (setf (b2::solver-block-start-index block) 0 (b2::solver-block-count block) 3)
+              (setf (loom-box2d/internal::solver-block-start-index block) 0 (loom-box2d/internal::solver-block-count block) 3)
               (warm-start-joints-task block ctx)
               (solve-joints-task block ctx t 0)
               (prepare-joints-overflow ctx))))))))
@@ -443,12 +443,12 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
                (is= +flt-max+ (joint-get-force-threshold j))
                ;; a locked world refuses creation and lookups
                (let ((w (get-world-from-id world-id)))
-                 (setf (b2::world-locked w) t)
+                 (setf (loom-box2d/internal::world-locked w) t)
                  (is= +null-joint-id+ (create-filter-joint world-id def))
                  (is (null (get-joint-sim-check-type j :filter)))
                  (destroy-joint j)
                  (is (joint-is-valid j))
-                 (setf (b2::world-locked w) nil)))
+                 (setf (loom-box2d/internal::world-locked w) nil)))
              (destroy-joint j)
              (is (not (joint-is-valid j)))
              ;; the slot and id are reused with the next generation
@@ -488,18 +488,18 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
                                        (if skip 0f0 (joint-get-linear-separation id))
                                        (if skip 0f0 (joint-get-angular-separation id)))))))
    (cons :events
-         (let ((events (world-get-joint-events (make-world-id (1+ (b2::world-world-id w)) (b2::world-generation w)))))
-           (loop for k below (b2::joint-event-array-count events)
-                 append (let ((jid (b2::joint-event-joint-id (b2::joint-event-array-ref events k))))
+         (let ((events (world-get-joint-events (make-world-id (1+ (loom-box2d/internal::world-world-id w)) (loom-box2d/internal::world-generation w)))))
+           (loop for k below (loom-box2d/internal::joint-event-array-count events)
+                 append (let ((jid (loom-box2d/internal::joint-event-joint-id (loom-box2d/internal::joint-event-array-ref events k))))
                           (loop for id across joint-ids for i from 0
                                 when (id= id jid) collect i)))))
    (let ((contacts (world-contacts w)))
      (list :contacts
            (get-id-count (world-contact-id-pool w))
-           (loop for i below (b2::contact-array-count contacts)
-                 count (let ((c (b2::contact-array-ref contacts i)))
-                         (and (/= (b2::contact-contact-id c) +null-index+)
-                              (/= 0 (logand (b2::contact-flags c) b2::+contact-touching-flag+)))))))))
+           (loop for i below (loom-box2d/internal::contact-array-count contacts)
+                 count (let ((c (loom-box2d/internal::contact-array-ref contacts i)))
+                         (and (/= (loom-box2d/internal::contact-contact-id c) +null-index+)
+                              (/= 0 (logand (loom-box2d/internal::contact-flags c) loom-box2d/internal::+contact-touching-flag+)))))))))
 
 (deftest joint-scene-golden
   (let ((world-id (let ((def (default-world-def)))
@@ -529,7 +529,7 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
                  (:joint
                   (multiple-value-bind (type def) (%joint-def-from-op (first a) (rest a) body-ids)
                     (vector-push-extend
-                     (funcall (find-symbol (format nil "CREATE-~a-JOINT" type) :loom-box2d) world-id def)
+                     (funcall (find-symbol (format nil "CREATE-~a-JOINT" type) :loom-box2d/internal) world-id def)
                      joint-ids)))
                  (:collide (joint-set-collide-connected (aref joint-ids (first a)) (second a)))
                  (step

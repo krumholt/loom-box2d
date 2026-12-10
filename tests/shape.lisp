@@ -80,7 +80,7 @@ printed by tests/golden/shape-math.c."
             (:props
              (destructuring-bind (cx cy margin perimeter mass mx my inertia) args
                (is= (values cx cy) (get-shape-centroid s))
-               (is= margin (b2::compute-shape-margin s))
+               (is= margin (loom-box2d/internal::compute-shape-margin s))
                (is= perimeter (get-shape-perimeter s))
                (is= (values mass mx my inertia) (compute-shape-mass s))))
             (:extent
@@ -129,16 +129,16 @@ printed by tests/golden/shape-math.c."
                (is= (values mass mx my inertia)
                     (ecase (shape-type s)
                       (#.+circle-shape+
-                       (b2::compute-submerged-circle (shape-circle s) (plane nx ny offset)))
+                       (loom-box2d/internal::compute-submerged-circle (shape-circle s) (plane nx ny offset)))
                       (#.+capsule-shape+
-                       (b2::compute-submerged-capsule (shape-capsule s) (plane nx ny offset)))
+                       (loom-box2d/internal::compute-submerged-capsule (shape-capsule s) (plane nx ny offset)))
                       (#.+polygon-shape+
-                       (b2::compute-submerged-rounded-polygon (shape-polygon s)
+                       (loom-box2d/internal::compute-submerged-rounded-polygon (shape-polygon s)
                                                               (plane nx ny offset)))))))
             (:fix-ghost
              (destructuring-bind (g1x g1y g2x g2y) args
                (let ((cs (copy-chain-segment-into (make-chain-segment) (shape-chain-segment s))))
-                 (b2::fix-ghost-vertices cs)
+                 (loom-box2d/internal::fix-ghost-vertices cs)
                  (is= (values g1x g1y g2x g2y)
                       (multiple-value-call #'values
                         (chain-segment-ghost1 cs) (chain-segment-ghost2 cs)))))))))
@@ -166,19 +166,19 @@ printed by tests/golden/shape-math.c."
   (let ((c (make-circle)) (p (make-polygon)) (m (default-surface-material))
         (nan (f32-from-bits #x7fc00000)))
     (setf (circle-radius c) 1f0)
-    (is (b2::valid-circle-p c))
+    (is (loom-box2d/internal::valid-circle-p c))
     (setf (circle-radius c) -1f0)
-    (is (not (b2::valid-circle-p c)))
+    (is (not (loom-box2d/internal::valid-circle-p c)))
     (setf (circle-radius c) nan)
-    (is (not (b2::valid-circle-p c)))
-    (is (not (b2::valid-polygon-p p)))          ; count 0
+    (is (not (loom-box2d/internal::valid-circle-p c)))
+    (is (not (loom-box2d/internal::valid-polygon-p p)))          ; count 0
     (make-box 1f0 1f0 p)
-    (is (b2::valid-polygon-p p))
+    (is (loom-box2d/internal::valid-polygon-p p))
     (setf (polygon-radius p) -0.5f0)
-    (is (not (b2::valid-polygon-p p)))
-    (is (b2::valid-material-p m))
+    (is (not (loom-box2d/internal::valid-polygon-p p)))
+    (is (loom-box2d/internal::valid-material-p m))
     (setf (surface-material-tangent-speed m) nan)
-    (is (not (b2::valid-material-p m)))))
+    (is (not (loom-box2d/internal::valid-material-p m)))))
 
 ;;; ------------------------------------------------------- shape-world-math
 
@@ -202,7 +202,7 @@ printed by tests/golden/shape-math.c."
                (if (or (= type +segment-shape+) (= inv-dt 0f0))
                    (is= (values 0f0 0f0 0f0) (values fx fy torque))
                    (multiple-value-bind (gx gy gt)
-                       (b2::shape-wind-force s (rot qc qs) (v2 lcx lcy) (v2 vx vy) w inv-mass
+                       (loom-box2d/internal::shape-wind-force s (rot qc qs) (v2 lcx lcy) (v2 vx vy) w inv-mass
                                          inv-inertia inv-dt (v2 wx wy) drag lift)
                      (is= (values fx fy torque) (values (+ 0f0 gx) (+ 0f0 gy) (+ 0f0 gt)))))))
             (:buoyancy
@@ -212,21 +212,21 @@ printed by tests/golden/shape-math.c."
                (if (or (= type +segment-shape+) (= inv-dt 0f0))
                    (is= (values 0f0 0f0 0f0) (values fx fy torque))
                    (multiple-value-bind (mass cx cy inertia)
-                       (b2::shape-submerged-mass s (xf px py qc qs) (v2 nx ny) (v2 wpx wpy))
+                       (loom-box2d/internal::shape-submerged-mass s (xf px py qc qs) (v2 nx ny) (v2 wpx wpy))
                      (if (<= mass 0f0)
                          (is= (values 0f0 0f0 0f0) (values fx fy torque))
                          (multiple-value-bind (bx by bt)
-                             (b2::buoyancy-force mass (v2 cx cy) inertia (rot qc qs) (v2 lcx lcy)
+                             (loom-box2d/internal::buoyancy-force mass (v2 cx cy) inertia (rot qc qs) (v2 lcx lcy)
                                              (v2 vx vy) w inv-mass inv-inertia inv-dt (v2 gx gy)
                                              density (v2 wvx wvy) linear-drag angular-drag)
                            (is= (values fx fy torque)
                                 (values (+ 0f0 bx) (+ 0f0 by) (+ 0f0 bt)))))))))
             (:closest
              (destructuring-bind (px py c sn tx ty rx ry) args
-               (is= (values rx ry) (b2::shape-closest-point s (xf px py c sn) (v2 tx ty)))))
+               (is= (values rx ry) (loom-box2d/internal::shape-closest-point s (xf px py c sn) (v2 tx ty)))))
             (:cast-ray
              (destructuring-bind (px py c sn ox oy tx ty nx ny ptx pty fraction iterations hit) args
-               (b2::shape-cast-ray-at s (xf px py c sn) (v2 ox oy) (v2 tx ty) output)
+               (loom-box2d/internal::shape-cast-ray-at s (xf px py c sn) (v2 ox oy) (v2 tx ty) output)
                (is= (values nx ny ptx pty fraction iterations hit)
                     (multiple-value-call #'values
                       (world-cast-output-normal output) (world-cast-output-point output)
@@ -234,7 +234,7 @@ printed by tests/golden/shape-math.c."
                       (world-cast-output-hit output)))))
             (:test-point
              (destructuring-bind (px py c sn x y inside) args
-               (is= inside (b2::shape-test-point-at s (xf px py c sn) (v2 x y))))))))
+               (is= inside (loom-box2d/internal::shape-test-point-at s (xf px py c sn) (v2 x y))))))))
       (dolist (key '(:wind :buoyancy :closest :cast-ray :test-point))
         (is (gethash key seen))))))
 
@@ -242,7 +242,7 @@ printed by tests/golden/shape-math.c."
 
 (defmacro %api (name &rest args)
   "Call NAME, a function of another file, without a compile-time reference."
-  `(funcall (find-symbol ,(symbol-name name) '#:loom-box2d) ,@args))
+  `(funcall (find-symbol ,(symbol-name name) '#:loom-box2d/internal) ,@args))
 
 (defun %id-list (index1 world0 generation) (list index1 world0 generation))
 (defun %shape-id-list (id)

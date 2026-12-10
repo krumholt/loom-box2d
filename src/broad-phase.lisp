@@ -34,7 +34,7 @@
 ;;;; WAABB-OVERLAP-NODE-PAIR-MASK on TREE-AABBS (the SSE2 code gcc compiles);
 ;;;; b2TestPair's b2AABB_Overlaps is the scalar test written out.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(create-broad-phase destroy-broad-phase

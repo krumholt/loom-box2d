@@ -21,7 +21,7 @@ each (SLOT KIND), in the order the golden C program dumps them. KIND is :F :I :B
 a bit vector)."
   (let ((load (intern (format nil "%JB-LOAD-~a" name)))
         (dump (intern (format nil "%JB-DUMP-~a" name))))
-    (flet ((accessor (slot) (intern (format nil "~a-~a" struct slot) :loom-box2d)))
+    (flet ((accessor (slot) (intern (format nil "~a-~a" struct slot) :loom-box2d/internal)))
       `(progn
          (defun ,load (m list)
            ,@(loop for (slot kind) in fields
@@ -47,7 +47,7 @@ a bit vector)."
 ;;; ------------------------------------------------------------ world rebuild
 
 (defun %jb-awake-states (world)
-  (loom-box2d::body-state-array-data
+  (loom-box2d/internal::body-state-array-data
    (solver-set-body-states (solver-set-array-ref (world-solver-sets world) +awake-set+))))
 
 (defun %jb-set-state (states i values)
@@ -83,7 +83,7 @@ at the local index C gave it."
 
 (defun %jb-dump-states (world)
   (let* ((set (solver-set-array-ref (world-solver-sets world) +awake-set+))
-         (n (loom-box2d::body-state-array-count (solver-set-body-states set)))
+         (n (loom-box2d/internal::body-state-array-count (solver-set-body-states set)))
          (states (%jb-awake-states world)))
     (loop for i below n
           append (append (multiple-value-list (body-state-linear-velocity states i))
@@ -251,7 +251,7 @@ once warm."
     def))
 
 (defun %jb-create-joint-fn (type)
-  (intern (format nil "CREATE-~a-JOINT" type) :loom-box2d))
+  (intern (format nil "CREATE-~a-JOINT" type) :loom-box2d/internal))
 
 (defun %jb-api-setup (type)
   "The world of distance-joint-api.c with the joint of TYPE: (values world-id joint-id)."
@@ -285,7 +285,7 @@ once warm."
                    (destructuring-bind (name args results) op
                      (let ((got (with-ieee-arithmetic ()
                                   (multiple-value-list
-                                   (apply (find-symbol (string-upcase name) :loom-box2d) joint-id args)))))
+                                   (apply (find-symbol (string-upcase name) :loom-box2d/internal) joint-id args)))))
                        (when results
                          (is= (values-list (list* name k results)) (values-list (list* name k got))))))))
       (destroy-world world-id))))

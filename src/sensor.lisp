@@ -18,7 +18,7 @@
 ;;;; order of equal keys matters and the port follows qsort.h step for step
 ;;;; rather than using CL:SORT.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(begin-sensors end-sensors destroy-sensor)))

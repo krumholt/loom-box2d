@@ -18,7 +18,7 @@
 ;;;;    already live in world-types.lisp (MIX-FRICTION, MIX-RESTITUTION,
 ;;;;    GET-SHAPE-RADIUS).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(can-collide create-contact destroy-contact get-contact-sim update-contact

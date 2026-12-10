@@ -16,7 +16,7 @@
 ;;;; Pure bookkeeping: the same color choices, array order and remove-swap
 ;;;; fix-ups as box2d, so the solve order is identical.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(create-graph destroy-graph add-contact-to-graph remove-contact-from-graph

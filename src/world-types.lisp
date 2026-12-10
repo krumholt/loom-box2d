@@ -23,7 +23,7 @@
 ;;;; tick fields, recording, the internal scheduler and semaphores, the debug draw
 ;;;; bit sets, cache-line padding.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-flat-record define-resetter

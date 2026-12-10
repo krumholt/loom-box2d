@@ -604,9 +604,9 @@ refresh-body-contact-indices)."
   (let ((bd (default-body-def)))
     (setf (body-def-type bd) type
           (body-def-position bd) (values x y))
-    (let ((id (loom-box2d::create-body world-id bd))
+    (let ((id (loom-box2d/internal::create-body world-id bd))
           (box (make-box hx hy (make-polygon))))
-      (loom-box2d::create-polygon-shape id (default-shape-def) box)
+      (loom-box2d/internal::create-polygon-shape id (default-shape-def) box)
       (vector-push-extend id *scene-bodies*)
       id)))
 
@@ -618,18 +618,18 @@ refresh-body-contact-indices)."
           (joint-def-local-frame-a.py jd) 0f0
           (joint-def-local-frame-b.px jd) xb
           (joint-def-local-frame-b.py jd) 0f0)
-    (loom-box2d::create-revolute-joint world-id jd)))
+    (loom-box2d/internal::create-revolute-joint world-id jd)))
 
 (defun scene-begin (name)
   (scene-expect :scene name)
-  (let ((world-id (loom-box2d::create-world (default-world-def))))
+  (let ((world-id (loom-box2d/internal::create-world (default-world-def))))
     (setf *scene-world* (svref *worlds* (1- (world-id-index1 world-id)))
           *scene-bodies* (make-array 0 :adjustable t :fill-pointer t))
     (scene-add-box world-id +static-body+ 0d0 -1d0 20f0 1f0)
     world-id))
 
 (defun scene-step (world-id i dump)
-  (loom-box2d::world-step world-id (/ 1f0 60f0) 4)
+  (loom-box2d/internal::world-step world-id (/ 1f0 60f0) 4)
   (when (or dump (zerop (mod i 5)))
     (scene-expect :step i)
     (unless (compare-state (scene-expect :state) *scene-world* (list :step i))
@@ -646,14 +646,14 @@ refresh-body-contact-indices)."
       (let ((dump nil))
         (when (= i 150)
           (scene-expect :awake 10)
-          (loom-box2d::body-set-awake (aref *scene-bodies* 10) t)
+          (loom-box2d/internal::body-set-awake (aref *scene-bodies* 10) t)
           (setf dump t))
         (when (= i 200)
           (scene-expect :destroy 2)
-          (loom-box2d::destroy-body (aref *scene-bodies* 2))
+          (loom-box2d/internal::destroy-body (aref *scene-bodies* 2))
           (setf dump t))
         (scene-step world-id i (or dump (< 150 i 154) (< 200 i 204)))))
-    (loom-box2d::destroy-world world-id)))
+    (loom-box2d/internal::destroy-world world-id)))
 
 (defun scene-chain ()
   (let* ((world-id (scene-begin :chain))
@@ -668,10 +668,10 @@ refresh-body-contact-indices)."
       (let ((dump nil))
         (when (= i 100)
           (scene-expect :destroy 5)
-          (loom-box2d::destroy-body (aref *scene-bodies* 5))
+          (loom-box2d/internal::destroy-body (aref *scene-bodies* 5))
           (setf dump t))
         (scene-step world-id i (or dump (< 100 i 104)))))
-    (loom-box2d::destroy-world world-id)))
+    (loom-box2d/internal::destroy-world world-id)))
 
 (defun scene-drops ()
   (let ((world-id (scene-begin :drops)))
@@ -689,7 +689,7 @@ refresh-body-contact-indices)."
           (scene-add-hinge world-id (aref *scene-bodies* 2) (aref *scene-bodies* 3) 0.75f0 -0.75f0)
           (setf dump t))
         (scene-step world-id i (or dump (< 100 i 104) (< 220 i 224)))))
-    (loom-box2d::destroy-world world-id)))
+    (loom-box2d/internal::destroy-world world-id)))
 
 (deftest solver-set-scenes-golden
   (let ((*scene-golden* (read-golden "solver-set-scenes")))

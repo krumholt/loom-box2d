@@ -91,7 +91,7 @@
 ;;;; capacities, iteration order and slot layout are identical (tested against
 ;;;; the C code by tests/golden/containers.c).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(array-index define-array-type define-struct-copier

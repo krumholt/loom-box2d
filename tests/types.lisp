@@ -150,7 +150,7 @@
     (t (error "unknown def ~a" kind))))
 
 (defun %joint-def-by-kind (kind)
-  (funcall (intern (format nil "DEFAULT-~a-JOINT-DEF" (symbol-name kind)) '#:loom-box2d)))
+  (funcall (intern (format nil "DEFAULT-~a-JOINT-DEF" (symbol-name kind)) '#:loom-box2d/internal)))
 
 (deftest types-golden-defaults
   (let ((defs 0) (saved (length-units-per-meter)))

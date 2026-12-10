@@ -133,14 +133,14 @@
         (ranks (make-array 6 :element-type '(signed-byte 32) :initial-element 0))
         (cc (make-array 6 :element-type '(signed-byte 32) :initial-contents '(1 1 0 0 2 0)))
         (jc (make-array 6 :element-type '(signed-byte 32) :initial-element 0)))
-    (loom-box2d::island-union parents ranks 0 1 cc jc) ; equal ranks: 1 under 0
+    (loom-box2d/internal::island-union parents ranks 0 1 cc jc) ; equal ranks: 1 under 0
     (is= '(0 0 1) (list (aref parents 1) (aref ranks 1) (aref ranks 0)))
     (is= 2 (aref cc 0))
-    (loom-box2d::island-union parents ranks 2 1 cc jc) ; rank 0 < 1: 2 under 0
+    (loom-box2d/internal::island-union parents ranks 2 1 cc jc) ; rank 0 < 1: 2 under 0
     (is= 0 (aref parents 2))
-    (loom-box2d::island-union parents ranks 3 4 cc jc)
-    (loom-box2d::island-union parents ranks 4 2 cc jc) ; equal ranks 1: 0 under 3
-    (is= 3 (loom-box2d::island-find-parent parents 1))
+    (loom-box2d/internal::island-union parents ranks 3 4 cc jc)
+    (loom-box2d/internal::island-union parents ranks 4 2 cc jc) ; equal ranks 1: 0 under 3
+    (is= 3 (loom-box2d/internal::island-find-parent parents 1))
     (is= 4 (aref cc 3))
-    (loom-box2d::island-union parents ranks 1 2 cc jc) ; same root: nothing
+    (loom-box2d/internal::island-union parents ranks 1 2 cc jc) ; same root: nothing
     (is= 4 (aref cc 3))))

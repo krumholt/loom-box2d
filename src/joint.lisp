@@ -29,7 +29,7 @@
 ;;;;  - B2_REC_* (recording), b2DrawJoint and tracy zones are not ported.
 ;;;;    b2ValidateSolverSets is called only with :LOOM-BOX2D-DEBUG.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(;; joint.h internals

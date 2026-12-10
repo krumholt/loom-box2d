@@ -26,7 +26,7 @@
 ;;;;
 ;;;; Not ported: recording (b2RecQuery*).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(world-overlap-aabb world-overlap-shape world-cast-ray world-cast-ray-closest

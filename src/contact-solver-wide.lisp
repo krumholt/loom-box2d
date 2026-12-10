@@ -38,7 +38,7 @@
 ;;;; unpack / permute) are replaced by these scalar lane stores: they only move
 ;;;; bits, so results are identical.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(get-simd-width set-simd-width is-avx2-available

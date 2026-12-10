@@ -152,7 +152,7 @@
                                                  (t +dynamic-body+))))
     (let ((graph (world-constraint-graph w)))
       (flet ((assign (a b)
-               (loom-box2d::assign-joint-color graph a b (body-type (mini-body w a))
+               (loom-box2d/internal::assign-joint-color graph a b (body-type (mini-body w a))
                                                (body-type (mini-body w b)))))
         (is= 0 (assign 1 2))
         (is= 1 (assign 2 1))

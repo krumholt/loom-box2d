@@ -47,7 +47,7 @@ FIELDS in order: (accessor value-count)."
           (multiple-value-list (joint-sim-constraint-softness js))))
 
 (defun %rpw-awake-states (world)
-  (loom-box2d::body-state-array-data
+  (loom-box2d/internal::body-state-array-data
    (solver-set-body-states (solver-set-array-ref (world-solver-sets world) +awake-set+))))
 
 (defun %rpw-load-world (body-specs)
@@ -62,11 +62,11 @@ FIELDS in order: (accessor value-count)."
                (let* ((body (%hand-body world id set-index :type type))
                       (sim (get-body-sim world body)))
                  (assert (= local-index (body-local-index body)))
-                 (setf (loom-box2d::body-sim-transform sim) (values px py qc qs)
-                       (loom-box2d::body-sim-center sim) (values cx cy)
-                       (loom-box2d::body-sim-local-center sim) (values lcx lcy)
-                       (loom-box2d::body-sim-inv-mass sim) inv-mass
-                       (loom-box2d::body-sim-inv-inertia sim) inv-inertia)
+                 (setf (loom-box2d/internal::body-sim-transform sim) (values px py qc qs)
+                       (loom-box2d/internal::body-sim-center sim) (values cx cy)
+                       (loom-box2d/internal::body-sim-local-center sim) (values lcx lcy)
+                       (loom-box2d/internal::body-sim-inv-mass sim) inv-mass
+                       (loom-box2d/internal::body-sim-inv-inertia sim) inv-inertia)
                  (when state
                    (destructuring-bind (vx vy w flags dpx dpy dqc dqs) state
                      (setf (body-state-values (%rpw-awake-states world) local-index)
@@ -74,7 +74,7 @@ FIELDS in order: (accessor value-count)."
     world))
 
 (defun %rpw-dump-state (world body-id)
-  (let ((body (loom-box2d::body-array-ref (world-bodies world) body-id)))
+  (let ((body (loom-box2d/internal::body-array-ref (world-bodies world) body-id)))
     (if (/= (body-set-index body) +awake-set+)
         nil
         (multiple-value-bind (vx vy w flags dpx dpy qc qs)
@@ -168,7 +168,7 @@ Lisp solver functions of a joint of TYPE."
 ;;; then typed setter / getter calls and world steps (see the C file headers).
 
 (defun %rpw-sym (name)
-  (or (find-symbol (string-upcase (string name)) :loom-box2d)
+  (or (find-symbol (string-upcase (string name)) :loom-box2d/internal)
       (error "no symbol ~a in LOOM-BOX2D" name)))
 
 (defun %rpw-make-rot (angle)

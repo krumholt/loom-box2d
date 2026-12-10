@@ -28,7 +28,7 @@
 ;;;; so a user task system's threads get it too. The 8-wide solver kernels end
 ;;;; in VZEROUPPER on whichever thread runs them (loom-math WITH-CLEAN-UPPER).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(create-scheduler destroy-scheduler reset-scheduler

@@ -13,7 +13,7 @@
 ;;;;    box2d when no array is passed.
 ;;;; The arithmetic is box2d's, operation for operation.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(get-sweep-transform segment-distance %segment-distance compute-segment-distance

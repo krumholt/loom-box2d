@@ -11,7 +11,7 @@
 ;;;; the mover functions call into distance.c: MAKE-PROXY, SHAPE-CAST and
 ;;;; SHAPE-DISTANCE of src/distance.lisp, which loads after this file.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(valid-ray-p compute-polygon-centroid

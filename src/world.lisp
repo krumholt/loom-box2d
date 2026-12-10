@@ -46,7 +46,7 @@
 ;;;; Event getters return the world's event arrays (DATA-MODEL.md section 3):
 ;;;; the array's count is box2d's count.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(;; registry
