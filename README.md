@@ -1,7 +1,15 @@
 # loom-box2d
 
 A Common Lisp (SBCL) port of [box2d](https://github.com/erincatto/box2d) v3,
-built on [loom-math](../loom-math).
+built on [loom-math](https://github.com/krumholt/loom-math).
+
+> **This is AI-generated code.** The port was written by AI coding agents
+> (Claude), not by hand, and has not been reviewed line by line by a human.
+>
+> **Do not use it in production.** It is published only in case someone needs
+> a box2d port for Lisp. There is no guarantee that it is complete or correct,
+> no support, and no promise that it will keep up with upstream box2d (it
+> follows box2d commit `1b7aa840`).
 
 Status: the whole library is ported and matches box2d bit for bit on the test
 scenes; it is single-threaded and about 1.5x slower than C per step. [PORTING.md](PORTING.md) has the conventions, the stage

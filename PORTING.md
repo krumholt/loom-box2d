@@ -126,7 +126,7 @@ signatures are derived mechanically from the C declarations*:
 - Closures over double-floats box them; re-read the value from its struct
   instead (see the explosion callback in `src/world-query.lisp`).
 - `scripts/golden.sh` inside a worktree: set
-  `LOOM_BOX2D_REFERENCE=/home/twk/Projects/loom-math/reference/box2d`.
+  `LOOM_BOX2D_REFERENCE=/path/to/loom-math/reference/box2d`.
 - The dynamic tree in this box2d revision is the new paired-node tree; see the
   header of `src/dynamic-tree.lisp`. Its AABBs are a flat float array in
   loom-math's `wide-aabb` layout.
