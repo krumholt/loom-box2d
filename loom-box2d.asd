@@ -52,5 +52,6 @@
                (:file "shape")
                (:file "contact")
                (:file "body")
-               (:file "world"))
+               (:file "world")
+               (:file "scenes"))
   :perform (asdf:test-op (op c) (uiop:symbol-call '#:loom-box2d/test '#:run)))

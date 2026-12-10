@@ -134,7 +134,7 @@ on shape 1, sensor 1 on shape 3."
 (defparameter *sensor-scene-functions*
   '(loom-box2d::create-world loom-box2d::destroy-world loom-box2d::create-body
     loom-box2d::create-polygon-shape loom-box2d::create-circle-shape loom-box2d::destroy-shape
-    loom-box2d::body-disable loom-box2d::body-enable loom-box2d::world-step
+    loom-box2d::body-disable loom-box2d::body-enable loom-box2d::world-step loom-box2d::begin-solve
     ;; called by the broad-phase and the sensors
     loom-box2d::create-contact loom-box2d::can-collide loom-box2d::should-bodies-collide
     loom-box2d::get-body-transform loom-box2d::get-body-transform-quick

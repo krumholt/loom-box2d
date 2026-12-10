@@ -395,9 +395,3 @@ the first differing key."
         (loom-box2d::reset-task-batch context)
         (stage-parallel-for world :collide (lambda (s e w) (declare (ignore s e w))) 0 64)
         (is (= 0 (loom-box2d::step-driver-batch-task-count driver)))))))
-
-;;; The integration scenes. tests/scenes.lisp is not a component of the test
-;;; system (COORDINATOR: add (:file "scenes") after "world" in loom-box2d.asd
-;;; and drop this load).
-(eval-when (:load-toplevel :execute)
-  (load (asdf:system-relative-pathname :loom-box2d "tests/scenes.lisp")))

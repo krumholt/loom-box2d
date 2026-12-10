@@ -317,7 +317,7 @@ no contacts (create-contact needs only these)."
 
 (defparameter *contact-scene-functions*
   '(create-world create-body create-polygon-shape create-circle-shape create-capsule-shape
-    world-step destroy-body destroy-shape destroy-world get-world-from-id contact-is-valid
+    world-step begin-solve destroy-body destroy-shape destroy-world get-world-from-id contact-is-valid
     get-world)
   "The functions of other files contact-golden-scene needs.")
 

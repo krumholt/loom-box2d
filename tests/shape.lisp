@@ -247,7 +247,7 @@ printed by tests/golden/shape-math.c."
   `(funcall (find-symbol ,(symbol-name name) '#:loom-box2d) ,@args))
 
 (defparameter *shape-world-needs*
-  '(b2::create-world b2::destroy-world b2::get-world-from-id b2::world-step b2::create-body
+  '(b2::create-world b2::destroy-world b2::get-world-from-id b2::world-step b2::begin-solve b2::create-body
     b2::get-world b2::get-world-locked b2::get-body-full-id b2::get-body-sim
     b2::get-body-transform b2::get-body-transform-quick b2::make-body-id*
     b2::update-body-mass-data b2::destroy-contact b2::get-contact-sim

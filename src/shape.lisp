@@ -96,7 +96,7 @@ false, assert (debug builds) and return RESULT from the enclosing
      (b2-assert nil)
      (return-from %check-input-block ,result)))
 
-(defmacro %validate-solver-sets (world)
+(defmacro %shape-validate-solver-sets (world)
   "b2ValidateSolverSets, compiled in only with :loom-box2d-debug."
   #+loom-box2d-debug `(validate-solver-sets ,world)
   #-loom-box2d-debug (declare (ignore world))
@@ -592,7 +592,7 @@ contacts of BODY that involve SHAPE-ID."
                   (aabb-array-ref fat-aabbs shape-id))))
           (let ((proxy-type (body-type body)))
             (update-shape-aabbs shape fat-aabbs shape-id transform proxy-type))))
-    (%validate-solver-sets world))
+    (%shape-validate-solver-sets world))
   nil)
 
 ;;; ------------------------------------------------------------- validity
@@ -736,7 +736,7 @@ Returns CHAIN-SEGMENT."
               (visitor-array-clear (sensor-overlaps2 sensor))
               (visitor-array-reserve (sensor-overlaps2 sensor) 16)))
           (setf (shape-sensor-index shape) +null-index+))
-      (%validate-solver-sets world)
+      (%shape-validate-solver-sets world)
       shape)))
 
 (defun create-shape (body-id def geometry shape-type)
@@ -759,7 +759,7 @@ Returns CHAIN-SEGMENT."
                   ((= 0 (logand (body-flags body) +dirty-mass+))
                    (setf (body-flags body) (logior (body-flags body) +dirty-mass+))
                    (sync-body-flags world body)))
-            (%validate-solver-sets world)
+            (%shape-validate-solver-sets world)
             (make-shape-id (1+ (shape-id shape)) (body-id-world0 body-id)
                            (shape-generation shape))))))))
 
@@ -867,7 +867,7 @@ need to be called when destroying a body."
     ;; Return shape to free list.
     (free-id (world-shape-id-pool world) shape-id)
     (setf (shape-id shape) +null-index+)
-    (%validate-solver-sets world))
+    (%shape-validate-solver-sets world))
   nil)
 
 (defun destroy-shape (shape-id update-body-mass)
@@ -1028,7 +1028,7 @@ need to be called when destroying a body."
       ;; Return chain to free list.
       (free-id (world-chain-id-pool world) (chain-shape-id chain))
       (setf (chain-shape-id chain) +null-index+)
-      (%validate-solver-sets world)))
+      (%shape-validate-solver-sets world)))
   nil)
 
 ;;; ---------------------------------------------------------------- b2Chain_*
@@ -1240,7 +1240,7 @@ WORLD-CAST-OUTPUT OUTPUT, which is returned."
                (setf edge-key (contact-edge-next-key contact edge-index)))))
   nil)
 
-(defmacro %with-unlocked-world ((world shape-id) &body body)
+(defmacro %with-unlocked-shape-world ((world shape-id) &body body)
   "b2GetWorld, then B2_ASSERT( world->locked == false ) and return NIL if locked."
   `(let ((,world (get-world (shape-id-world0 ,shape-id))))
      (b2-assert (not (world-locked ,world)))
@@ -1253,7 +1253,7 @@ WORLD-CAST-OUTPUT OUTPUT, which is returned."
   (declare (type single-float friction))
   (%with-check-input-block
     (%check-input-return (and (valid-float-p friction) (>= friction 0f0)) nil)
-    (%with-unlocked-world (world shape-id)
+    (%with-unlocked-shape-world (world shape-id)
       (let ((shape (get-shape world shape-id)))
         (setf (surface-material-friction (shape-material shape)) friction)
         (invalidate-contact-recycling world shape)))))
@@ -1268,7 +1268,7 @@ WORLD-CAST-OUTPUT OUTPUT, which is returned."
   (declare (type single-float restitution))
   (%with-check-input-block
     (%check-input-return (and (valid-float-p restitution) (>= restitution 0f0)) nil)
-    (%with-unlocked-world (world shape-id)
+    (%with-unlocked-shape-world (world shape-id)
       (let ((shape (get-shape world shape-id)))
         (setf (surface-material-restitution (shape-material shape)) restitution)
         (invalidate-contact-recycling world shape)))))
@@ -1281,7 +1281,7 @@ WORLD-CAST-OUTPUT OUTPUT, which is returned."
 (defun shape-set-user-material (shape-id material)
   "b2Shape_SetUserMaterial"
   (declare (type u64 material))
-  (%with-unlocked-world (world shape-id)
+  (%with-unlocked-shape-world (world shape-id)
     (let ((shape (get-shape world shape-id)))
       (setf (surface-material-user-material-id (shape-material shape)) material)
       (invalidate-contact-recycling world shape))))
