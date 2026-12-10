@@ -187,7 +187,7 @@ signatures are derived mechanically from the C declarations*:
 | 2a | `manifold`; `types` and `world-types` (see `DATA-MODEL.md`) | done |
 | 2b | `solver-set`, `constraint-graph`, `island`, `broad-phase`, `sensor`, `shape`, `contact`, `body`, `world` (create, step driver, collide, events, settings) | done; whole-world tests wait for stage 3 |
 | 3 | `joint` and the joint types, `contact-solver` (scalar and wide), `solver`, `world-query` (overlap, casts, mover, explode), `chain-builder` | done |
-| 4 | determinism tests against box2d on whole scenes; benchmarks against C | scenes match bit for bit (`tests/scenes.lisp`); first benchmark in `bench/`: about 1.9x slower than C per step |
+| 4 | determinism tests against box2d on whole scenes; benchmarks against C | scenes match bit for bit (`tests/scenes.lisp`); first benchmark in `bench/`: about 1.9x slower than C per step, about 1.5x after the wide-solver work |
 | 5 | performance (wide solver spills and bounds checks, per-step allocation), worker threads | |
 
 Threading: the first complete version steps single-threaded. box2d's task
