@@ -385,7 +385,9 @@ no contacts (create-contact needs only these)."
                              for b = (body-array-ref (world-bodies world) i)
                              collect (list (body-head-contact-key b) (body-contact-count b)))))
             (let ((begins (world-contact-begin-events world))
-                  (ends (svref (world-contact-end-events world) (world-end-event-array-index world))))
+                  (ends (svref (world-contact-end-events world)
+                              ;; after a step the finished events are in the other buffer
+                              (- 1 (world-end-event-array-index world)))))
               (is (equal begin
                          (loop for i below (contact-begin-touch-event-array-count begins)
                                for e = (contact-begin-touch-event-array-ref begins i)

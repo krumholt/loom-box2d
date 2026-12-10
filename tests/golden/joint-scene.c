@@ -215,8 +215,8 @@ int main( void )
 
 	{
 		b2RevoluteJointDef d = b2DefaultRevoluteJointDef();
-		printBase( b2_revoluteJoint, ground, arm, &d.base, T( -5.0f, 4.0f, 0.0f ), T( -1.0f, 0.0f, 0.0f ), false );
 		d.base.forceThreshold = 20.0f;
+		printBase( b2_revoluteJoint, ground, arm, &d.base, T( -5.0f, 4.0f, 0.0f ), T( -1.0f, 0.0f, 0.0f ), false );
 		d.enableLimit = true;
 		d.lowerAngle = -1.0f;
 		d.upperAngle = 0.5f;
@@ -269,8 +269,8 @@ int main( void )
 	}
 	{
 		b2PrismaticJointDef d = b2DefaultPrismaticJointDef();
-		printBase( b2_prismaticJoint, ground, slider, &d.base, T( 3.0f, 1.5f, 0.2f ), T( 0.0f, 0.0f, 0.2f ), false );
 		d.base.torqueThreshold = 1.0f;
+		printBase( b2_prismaticJoint, ground, slider, &d.base, T( 3.0f, 1.5f, 0.2f ), T( 0.0f, 0.0f, 0.2f ), false );
 		d.enableSpring = true;
 		d.hertz = 2.0f;
 		d.dampingRatio = 0.5f;
@@ -328,8 +328,8 @@ int main( void )
 	}
 	{
 		b2MotorJointDef d = b2DefaultMotorJointDef();
-		printBase( b2_motorJoint, ground, driven, &d.base, T( 0.0f, 3.5f, 0.0f ), T( 0.0f, 0.0f, 0.0f ), false );
 		d.base.forceThreshold = 0.0f;
+		printBase( b2_motorJoint, ground, driven, &d.base, T( 0.0f, 3.5f, 0.0f ), T( 0.0f, 0.0f, 0.0f ), false );
 		d.linearVelocity = (b2Vec2){ 0.5f, 0.0f };
 		d.maxVelocityForce = 50.0f;
 		d.angularVelocity = 1.0f;
@@ -397,8 +397,8 @@ int main( void )
 	{
 		// collideConnected between the slider and the crates' neighbour
 		b2RevoluteJointDef d = b2DefaultRevoluteJointDef();
-		printBase( b2_revoluteJoint, crate2, slider, &d.base, T( 0.25f, 0.0f, 0.0f ), T( -0.75f, -0.25f, 0.0f ), true );
 		d.base.torqueThreshold = 0.0f;
+		printBase( b2_revoluteJoint, crate2, slider, &d.base, T( 0.25f, 0.0f, 0.0f ), T( -0.75f, -0.25f, 0.0f ), true );
 		gf( d.targetAngle );
 		gb( d.enableSpring );
 		gf( d.hertz );

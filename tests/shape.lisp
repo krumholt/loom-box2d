@@ -15,6 +15,7 @@
   "A golden form with numbers (including nan / +inf / -inf) and booleans."
   (cond ((consp x) (mapcar #'shape-golden-value x))
         ((member x '(t nil)) x)
+        ((keywordp x) x)
         (t (golden-number x))))
 
 (defun shape-from-list (list &optional (shape (make-shape)))
