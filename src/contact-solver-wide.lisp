@@ -103,9 +103,12 @@ SIMD-WIDTH lanes (35 floats and 2 int32 indices per lane)."
 ;;; PROGN in the 4-wide SSE context), WGATHER-... / WSCATTER-BODIES /
 ;;; WPREFETCH-BODIES are loom-math's unchecked body-state lane accesses.
 
-(defmacro %csw-lane (floats base field lane)
-  "Lane LANE of wide constraint FIELD in the block at float index BASE: a scalar place."
-  `(aref ,floats (+ ,base (* ,(wide-contact-field-index field) (wlanes)) ,lane)))
+(defmacro %csw-lane (floats base+lane field)
+  "Lane LANE of wide constraint FIELD in the block at float index BASE, given
+BASE+LANE (an INDEX bound once per lane): a scalar place. The field offset is
+a constant added last, so it folds into the addressing mode; (+ BASE (* F L)
+LANE) did not, and cost an LEA, a spill and a reload per field."
+  `(aref ,floats (+ ,base+lane (* ,(wide-contact-field-index field) (wlanes)))))
 
 (defmacro %define-wide-contact-task (name lambda-list &body body)
   "DEFINE-WIDE-FUNCTION NAME (NAME/8 and NAME/4 from one BODY) whose
@@ -171,7 +174,9 @@ zero contact sim; their body indices stay as the tail-block memset left them."
             ;; Scalar pass: the lanes of this block (B2_GATHER_LANES and the
             ;; manifold point gathers), outside any 256-bit code.
             (dotimes (lane (wlanes))
-              (let ((contact-index (+ first-contact lane)))
+              (let ((contact-index (+ first-contact lane))
+                    (bl (+ base lane)))
+                (declare (type index bl))
                 (if (< contact-index color-contact-count)
                     (let* ((c (contact-sim-array-ref sims contact-index))
                            (m (contact-sim-manifold c))
@@ -189,31 +194,31 @@ zero contact sim; their body indices stay as the tail-block memset left them."
                                  (encode-body-sim-index (body-array-ref bodies (contact-sim-body-id-a c))))
                               (= (contact-sim-encoded-body-sim-b c)
                                  (encode-body-sim-index (body-array-ref bodies (contact-sim-body-id-b c)))))))
-                      (setf (%csw-lane floats base :inv-mass-a lane) (contact-sim-inv-mass-a c)
-                            (%csw-lane floats base :inv-mass-b lane) (contact-sim-inv-mass-b c)
-                            (%csw-lane floats base :inv-i-a lane) (contact-sim-inv-i-a c)
-                            (%csw-lane floats base :inv-i-b lane) (contact-sim-inv-i-b c)
-                            (%csw-lane floats base :normal-x lane) (manifold-normal.x m)
-                            (%csw-lane floats base :normal-y lane) (manifold-normal.y m)
-                            (%csw-lane floats base :friction lane) (contact-sim-friction c)
-                            (%csw-lane floats base :tangent-speed lane) (contact-sim-tangent-speed c)
-                            (%csw-lane floats base :rolling-resistance lane) (contact-sim-rolling-resistance c)
-                            (%csw-lane floats base :rolling-impulse lane) (manifold-rolling-impulse m)
-                            (%csw-lane floats base :restitution lane) (contact-sim-restitution c)
-                            (%csw-lane floats base :anchor-a1-x lane) (manifold-point-anchor-a.x p1)
-                            (%csw-lane floats base :anchor-a1-y lane) (manifold-point-anchor-a.y p1)
-                            (%csw-lane floats base :anchor-b1-x lane) (manifold-point-anchor-b.x p1)
-                            (%csw-lane floats base :anchor-b1-y lane) (manifold-point-anchor-b.y p1)
-                            (%csw-lane floats base :base-separation1 lane) (manifold-point-separation p1)
-                            (%csw-lane floats base :normal-impulse1 lane) (manifold-point-normal-impulse p1)
-                            (%csw-lane floats base :tangent-impulse1 lane) (manifold-point-tangent-impulse p1)
-                            (%csw-lane floats base :anchor-a2-x lane) (manifold-point-anchor-a.x p2)
-                            (%csw-lane floats base :anchor-a2-y lane) (manifold-point-anchor-a.y p2)
-                            (%csw-lane floats base :anchor-b2-x lane) (manifold-point-anchor-b.x p2)
-                            (%csw-lane floats base :anchor-b2-y lane) (manifold-point-anchor-b.y p2)
-                            (%csw-lane floats base :base-separation2 lane) (manifold-point-separation p2)
-                            (%csw-lane floats base :normal-impulse2 lane) (manifold-point-normal-impulse p2)
-                            (%csw-lane floats base :tangent-impulse2 lane) (manifold-point-tangent-impulse p2))
+                      (setf (%csw-lane floats bl :inv-mass-a) (contact-sim-inv-mass-a c)
+                            (%csw-lane floats bl :inv-mass-b) (contact-sim-inv-mass-b c)
+                            (%csw-lane floats bl :inv-i-a) (contact-sim-inv-i-a c)
+                            (%csw-lane floats bl :inv-i-b) (contact-sim-inv-i-b c)
+                            (%csw-lane floats bl :normal-x) (manifold-normal.x m)
+                            (%csw-lane floats bl :normal-y) (manifold-normal.y m)
+                            (%csw-lane floats bl :friction) (contact-sim-friction c)
+                            (%csw-lane floats bl :tangent-speed) (contact-sim-tangent-speed c)
+                            (%csw-lane floats bl :rolling-resistance) (contact-sim-rolling-resistance c)
+                            (%csw-lane floats bl :rolling-impulse) (manifold-rolling-impulse m)
+                            (%csw-lane floats bl :restitution) (contact-sim-restitution c)
+                            (%csw-lane floats bl :anchor-a1-x) (manifold-point-anchor-a.x p1)
+                            (%csw-lane floats bl :anchor-a1-y) (manifold-point-anchor-a.y p1)
+                            (%csw-lane floats bl :anchor-b1-x) (manifold-point-anchor-b.x p1)
+                            (%csw-lane floats bl :anchor-b1-y) (manifold-point-anchor-b.y p1)
+                            (%csw-lane floats bl :base-separation1) (manifold-point-separation p1)
+                            (%csw-lane floats bl :normal-impulse1) (manifold-point-normal-impulse p1)
+                            (%csw-lane floats bl :tangent-impulse1) (manifold-point-tangent-impulse p1)
+                            (%csw-lane floats bl :anchor-a2-x) (manifold-point-anchor-a.x p2)
+                            (%csw-lane floats bl :anchor-a2-y) (manifold-point-anchor-a.y p2)
+                            (%csw-lane floats bl :anchor-b2-x) (manifold-point-anchor-b.x p2)
+                            (%csw-lane floats bl :anchor-b2-y) (manifold-point-anchor-b.y p2)
+                            (%csw-lane floats bl :base-separation2) (manifold-point-separation p2)
+                            (%csw-lane floats bl :normal-impulse2) (manifold-point-normal-impulse p2)
+                            (%csw-lane floats bl :tangent-impulse2) (manifold-point-tangent-impulse p2))
                       (setf (aref scratch lane) (float (manifold-point-count m) 1f0)
                             (aref scratch (+ (wlanes) lane))
                             (if (/= 0 (logand sim-flags +sim-had-time-of-impact+))
@@ -221,31 +226,31 @@ zero contact sim; their body indices stay as the tail-block memset left them."
                                 (- most-positive-single-float))))
                     ;; b2_zeroContactSim
                     (progn
-                      (setf (%csw-lane floats base :inv-mass-a lane) 0f0
-                            (%csw-lane floats base :inv-mass-b lane) 0f0
-                            (%csw-lane floats base :inv-i-a lane) 0f0
-                            (%csw-lane floats base :inv-i-b lane) 0f0
-                            (%csw-lane floats base :normal-x lane) 0f0
-                            (%csw-lane floats base :normal-y lane) 0f0
-                            (%csw-lane floats base :friction lane) 0f0
-                            (%csw-lane floats base :tangent-speed lane) 0f0
-                            (%csw-lane floats base :rolling-resistance lane) 0f0
-                            (%csw-lane floats base :rolling-impulse lane) 0f0
-                            (%csw-lane floats base :restitution lane) 0f0
-                            (%csw-lane floats base :anchor-a1-x lane) 0f0
-                            (%csw-lane floats base :anchor-a1-y lane) 0f0
-                            (%csw-lane floats base :anchor-b1-x lane) 0f0
-                            (%csw-lane floats base :anchor-b1-y lane) 0f0
-                            (%csw-lane floats base :base-separation1 lane) 0f0
-                            (%csw-lane floats base :normal-impulse1 lane) 0f0
-                            (%csw-lane floats base :tangent-impulse1 lane) 0f0
-                            (%csw-lane floats base :anchor-a2-x lane) 0f0
-                            (%csw-lane floats base :anchor-a2-y lane) 0f0
-                            (%csw-lane floats base :anchor-b2-x lane) 0f0
-                            (%csw-lane floats base :anchor-b2-y lane) 0f0
-                            (%csw-lane floats base :base-separation2 lane) 0f0
-                            (%csw-lane floats base :normal-impulse2 lane) 0f0
-                            (%csw-lane floats base :tangent-impulse2 lane) 0f0)
+                      (setf (%csw-lane floats bl :inv-mass-a) 0f0
+                            (%csw-lane floats bl :inv-mass-b) 0f0
+                            (%csw-lane floats bl :inv-i-a) 0f0
+                            (%csw-lane floats bl :inv-i-b) 0f0
+                            (%csw-lane floats bl :normal-x) 0f0
+                            (%csw-lane floats bl :normal-y) 0f0
+                            (%csw-lane floats bl :friction) 0f0
+                            (%csw-lane floats bl :tangent-speed) 0f0
+                            (%csw-lane floats bl :rolling-resistance) 0f0
+                            (%csw-lane floats bl :rolling-impulse) 0f0
+                            (%csw-lane floats bl :restitution) 0f0
+                            (%csw-lane floats bl :anchor-a1-x) 0f0
+                            (%csw-lane floats bl :anchor-a1-y) 0f0
+                            (%csw-lane floats bl :anchor-b1-x) 0f0
+                            (%csw-lane floats bl :anchor-b1-y) 0f0
+                            (%csw-lane floats bl :base-separation1) 0f0
+                            (%csw-lane floats bl :normal-impulse1) 0f0
+                            (%csw-lane floats bl :tangent-impulse1) 0f0
+                            (%csw-lane floats bl :anchor-a2-x) 0f0
+                            (%csw-lane floats bl :anchor-a2-y) 0f0
+                            (%csw-lane floats bl :anchor-b2-x) 0f0
+                            (%csw-lane floats bl :anchor-b2-y) 0f0
+                            (%csw-lane floats bl :base-separation2) 0f0
+                            (%csw-lane floats bl :normal-impulse2) 0f0
+                            (%csw-lane floats bl :tangent-impulse2) 0f0)
                       (setf (aref scratch lane) 0f0
                             (aref scratch (+ (wlanes) lane)) (- most-positive-single-float))))))
             ;; Wide pass over the block. Returns whether the normal velocities
@@ -326,16 +331,18 @@ zero contact sim; their body indices stay as the tail-block memset left them."
               ;; point-count checks keep box2d's zero contact sim untouched.
               (when sampled
                 (dotimes (lane (wlanes))
-                  (let ((contact-index (+ first-contact lane)))
+                  (let ((contact-index (+ first-contact lane))
+                        (bl (+ base lane)))
+                    (declare (type index bl))
                     (when (< contact-index color-contact-count)
                       (let* ((m (contact-sim-manifold (contact-sim-array-ref sims contact-index)))
                              (count (manifold-point-count m)))
                         (when (> count 0)
                           (setf (manifold-point-normal-velocity (manifold-point1 m))
-                                (%csw-lane floats base :relative-velocity1 lane)))
+                                (%csw-lane floats bl :relative-velocity1)))
                         (when (> count 1)
                           (setf (manifold-point-normal-velocity (manifold-point2 m))
-                                (%csw-lane floats base :relative-velocity2 lane)))))))))
+                                (%csw-lane floats bl :relative-velocity2)))))))))
             (incf wide-index))))
       ;; advance to next color
       (incf color-index))
@@ -786,20 +793,22 @@ events in the worker's task context. Scalar code only."
                 (first-contact (* (wlanes) (- wide-index color-wide-start))))
             (declare (type index base) (type fixnum first-contact))
             (dotimes (lane (wlanes))
-              (let ((contact-index (+ first-contact lane)))
+              (let ((contact-index (+ first-contact lane))
+                    (bl (+ base lane)))
+                (declare (type index bl))
                 (when (>= contact-index color-contact-count)
                   (return))
                 (let* ((contact-sim (contact-sim-array-ref sims contact-index))
                        (m (contact-sim-manifold contact-sim))
                        (p1 (manifold-point1 m))
                        (p2 (manifold-point2 m)))
-                  (setf (manifold-rolling-impulse m) (%csw-lane floats base :rolling-impulse lane)
-                        (manifold-point-normal-impulse p1) (%csw-lane floats base :normal-impulse1 lane)
-                        (manifold-point-tangent-impulse p1) (%csw-lane floats base :tangent-impulse1 lane)
-                        (manifold-point-total-normal-impulse p1) (%csw-lane floats base :total-normal-impulse1 lane)
-                        (manifold-point-normal-impulse p2) (%csw-lane floats base :normal-impulse2 lane)
-                        (manifold-point-tangent-impulse p2) (%csw-lane floats base :tangent-impulse2 lane)
-                        (manifold-point-total-normal-impulse p2) (%csw-lane floats base :total-normal-impulse2 lane))
+                  (setf (manifold-rolling-impulse m) (%csw-lane floats bl :rolling-impulse)
+                        (manifold-point-normal-impulse p1) (%csw-lane floats bl :normal-impulse1)
+                        (manifold-point-tangent-impulse p1) (%csw-lane floats bl :tangent-impulse1)
+                        (manifold-point-total-normal-impulse p1) (%csw-lane floats bl :total-normal-impulse1)
+                        (manifold-point-normal-impulse p2) (%csw-lane floats bl :normal-impulse2)
+                        (manifold-point-tangent-impulse p2) (%csw-lane floats bl :tangent-impulse2)
+                        (manifold-point-total-normal-impulse p2) (%csw-lane floats bl :total-normal-impulse2))
                   ;; Check for hit events to speed up serial processing later in the step
                   (when (/= 0 (logand (contact-sim-sim-flags contact-sim) +sim-enable-hit-event+))
                     (dotimes (k (manifold-point-count m))
