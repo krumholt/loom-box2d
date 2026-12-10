@@ -22,6 +22,10 @@ expects `loom-math` checked out next to this directory.
 
 ## Usage
 
+From the REPL, with both repositories linked into Quicklisp's `local-projects`
+(or on ASDF's registry): `(ql:quickload :loom-box2d)`, then call `b2:` functions.
+Reloading in a running image works (`(asdf:load-system :loom-box2d :force t)`).
+
     sbcl --non-interactive --load examples/hello.lisp
 
 [examples/hello.lisp](examples/hello.lisp) is the whole pattern: make a world,

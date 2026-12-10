@@ -41,14 +41,23 @@ must be external symbols of LOOM-BOX2D/INTERNAL."
     (let ((duplicates (loop for (s . rest) on strings when (member s rest :test #'string=) collect s)))
       (when duplicates
         (error "DEFINE-PUBLIC-API: listed twice: ~{~a~^ ~}" duplicates)))
-    `(defpackage #:loom-box2d
+    ;; On reload in a running image: drop exports that are no longer listed,
+    ;; then redefine without SBCL's package-variance warning.
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (let ((package (find-package '#:loom-box2d)))
+         (when package
+           (do-external-symbols (symbol package)
+             (unless (member (symbol-name symbol) ',strings :test #'string=)
+               (unexport symbol package)))))
+       (handler-bind ((warning #'muffle-warning))
+        (defpackage #:loom-box2d
        (:use)
        (:nicknames #:b2)
        (:documentation "loom-box2d, a port of box2d v3: the public API. Names follow box2d
 (b2CreateBody is CREATE-BODY); see README.md. Vector and rotation helpers come
 from LOOM-MATH. The implementation is LOOM-BOX2D/INTERNAL, which may change.")
        (:import-from #:loom-box2d/internal ,@strings)
-       (:export ,@strings))))
+       (:export ,@strings))))))
 
 (define-public-api
   ;; ---------------------------------------------------------------- base.h
@@ -146,15 +155,15 @@ from LOOM-MATH. The implementation is LOOM-BOX2D/INTERNAL, which may change.")
   world-draw world-get-bounds world-get-body-events world-get-sensor-events
   world-get-contact-events world-get-joint-events world-overlap-aabb world-overlap-shape
   world-cast-ray world-cast-ray-closest world-cast-shape world-cast-mover world-collide-mover
-  world-enable-sleeping world-is-sleeping-enabled world-enable-continuous*
+  world-enable-sleeping world-is-sleeping-enabled world-set-continuous-enabled
   world-is-continuous-enabled world-set-restitution-threshold world-get-restitution-threshold
   world-set-restitution-iterations world-get-restitution-iterations
-  world-enable-restitution-propagation* world-is-restitution-propagation-enabled
+  world-set-restitution-propagation-enabled world-is-restitution-propagation-enabled
   world-set-hit-event-threshold world-get-hit-event-threshold world-set-custom-filter-callback
   world-set-pre-solve-callback world-set-gravity world-get-gravity world-explode
   world-set-contact-tuning world-get-contact-tuning world-set-contact-recycle-distance
   world-get-contact-recycle-distance world-set-max-linear-speed world-get-max-linear-speed
-  world-enable-warm-starting* world-is-warm-starting-enabled world-enable-sse2-fallback
+  world-set-warm-starting-enabled world-is-warm-starting-enabled world-enable-sse2-fallback
   world-get-awake-body-count world-get-counters world-get-max-capacity world-set-user-data
   world-get-user-data world-set-friction-callback world-set-restitution-callback
   world-set-worker-count world-get-worker-count world-rebuild-static-tree
@@ -220,9 +229,9 @@ from LOOM-MATH. The implementation is LOOM-BOX2D/INTERNAL, which may change.")
   shape-is-sensor shape-set-user-data shape-get-user-data shape-set-density shape-get-density
   shape-set-friction shape-get-friction shape-set-restitution shape-get-restitution
   shape-set-user-material shape-get-user-material shape-set-surface-material
-  shape-get-surface-material shape-get-filter shape-set-filter shape-enable-sensor-events*
-  shape-are-sensor-events-enabled shape-enable-contact-events* shape-are-contact-events-enabled
-  shape-enable-pre-solve-events* shape-are-pre-solve-events-enabled shape-enable-hit-events*
+  shape-get-surface-material shape-get-filter shape-set-filter shape-set-sensor-events-enabled
+  shape-are-sensor-events-enabled shape-set-contact-events-enabled shape-are-contact-events-enabled
+  shape-set-pre-solve-events-enabled shape-are-pre-solve-events-enabled shape-set-hit-events-enabled
   shape-are-hit-events-enabled shape-test-point shape-cast-ray shape-get-circle shape-get-segment
   shape-get-chain-segment shape-get-capsule shape-get-polygon shape-set-circle shape-set-capsule
   shape-set-segment shape-set-polygon shape-set-chain-segment shape-get-parent-chain
@@ -274,13 +283,13 @@ from LOOM-MATH. The implementation is LOOM-BOX2D/INTERNAL, which may change.")
   distance-joint-def-motor-speed
   ;; functions
   create-distance-joint distance-joint-set-rest-length distance-joint-get-rest-length
-  distance-joint-enable-spring* distance-joint-is-spring-enabled
+  distance-joint-set-spring-enabled distance-joint-is-spring-enabled
   distance-joint-set-spring-force-range distance-joint-get-spring-force-range
   distance-joint-set-spring-hertz distance-joint-set-spring-damping-ratio
   distance-joint-get-spring-hertz distance-joint-get-spring-damping-ratio
-  distance-joint-get-spring-force distance-joint-enable-limit* distance-joint-is-limit-enabled
+  distance-joint-get-spring-force distance-joint-set-limit-enabled distance-joint-is-limit-enabled
   distance-joint-set-limits distance-joint-get-lower-limit distance-joint-get-upper-limit
-  distance-joint-get-current-length distance-joint-enable-motor* distance-joint-is-motor-enabled
+  distance-joint-get-current-length distance-joint-set-motor-enabled distance-joint-is-motor-enabled
   distance-joint-set-target-motor-speed distance-joint-get-target-motor-speed
   distance-joint-set-max-motor-force distance-joint-get-max-motor-force
   distance-joint-get-current-motor-force
@@ -339,12 +348,12 @@ from LOOM-MATH. The implementation is LOOM-BOX2D/INTERNAL, which may change.")
   prismatic-joint-def-enable-motor prismatic-joint-def-max-motor-force
   prismatic-joint-def-motor-speed
   ;; functions
-  create-prismatic-joint prismatic-joint-enable-spring* prismatic-joint-is-spring-enabled
+  create-prismatic-joint prismatic-joint-set-spring-enabled prismatic-joint-is-spring-enabled
   prismatic-joint-set-spring-hertz prismatic-joint-get-spring-hertz
   prismatic-joint-set-spring-damping-ratio prismatic-joint-get-spring-damping-ratio
   prismatic-joint-set-target-translation prismatic-joint-get-target-translation
-  prismatic-joint-enable-limit* prismatic-joint-is-limit-enabled prismatic-joint-get-lower-limit
-  prismatic-joint-get-upper-limit prismatic-joint-set-limits prismatic-joint-enable-motor*
+  prismatic-joint-set-limit-enabled prismatic-joint-is-limit-enabled prismatic-joint-get-lower-limit
+  prismatic-joint-get-upper-limit prismatic-joint-set-limits prismatic-joint-set-motor-enabled
   prismatic-joint-is-motor-enabled prismatic-joint-set-target-motor-speed
   prismatic-joint-get-target-motor-speed prismatic-joint-set-max-motor-force
   prismatic-joint-get-max-motor-force prismatic-joint-get-current-translation
@@ -359,13 +368,13 @@ from LOOM-MATH. The implementation is LOOM-BOX2D/INTERNAL, which may change.")
   revolute-joint-def-enable-motor revolute-joint-def-max-motor-torque
   revolute-joint-def-motor-speed
   ;; functions
-  create-revolute-joint revolute-joint-enable-spring* revolute-joint-is-spring-enabled
+  create-revolute-joint revolute-joint-set-spring-enabled revolute-joint-is-spring-enabled
   revolute-joint-set-spring-hertz revolute-joint-get-spring-hertz
   revolute-joint-set-spring-damping-ratio revolute-joint-get-spring-damping-ratio
   revolute-joint-set-max-spring-torque revolute-joint-get-max-spring-torque
-  revolute-joint-set-target-angle revolute-joint-get-target-angle revolute-joint-enable-limit*
+  revolute-joint-set-target-angle revolute-joint-get-target-angle revolute-joint-set-limit-enabled
   revolute-joint-is-limit-enabled revolute-joint-get-lower-limit revolute-joint-get-upper-limit
-  revolute-joint-set-limits revolute-joint-enable-motor* revolute-joint-is-motor-enabled
+  revolute-joint-set-limits revolute-joint-set-motor-enabled revolute-joint-is-motor-enabled
   revolute-joint-set-target-motor-speed revolute-joint-get-target-motor-speed
   revolute-joint-set-max-motor-torque revolute-joint-get-max-motor-torque
   revolute-joint-get-current-angle revolute-joint-get-current-speed
@@ -397,11 +406,11 @@ from LOOM-MATH. The implementation is LOOM-BOX2D/INTERNAL, which may change.")
   wheel-joint-def-lower-translation wheel-joint-def-upper-translation wheel-joint-def-enable-motor
   wheel-joint-def-max-motor-torque wheel-joint-def-motor-speed
   ;; functions
-  create-wheel-joint wheel-joint-enable-spring* wheel-joint-is-spring-enabled
+  create-wheel-joint wheel-joint-set-spring-enabled wheel-joint-is-spring-enabled
   wheel-joint-set-spring-hertz wheel-joint-get-spring-hertz wheel-joint-set-spring-damping-ratio
-  wheel-joint-get-spring-damping-ratio wheel-joint-enable-limit* wheel-joint-is-limit-enabled
+  wheel-joint-get-spring-damping-ratio wheel-joint-set-limit-enabled wheel-joint-is-limit-enabled
   wheel-joint-get-lower-limit wheel-joint-get-upper-limit wheel-joint-set-limits
-  wheel-joint-enable-motor* wheel-joint-is-motor-enabled wheel-joint-set-target-motor-speed
+  wheel-joint-set-motor-enabled wheel-joint-is-motor-enabled wheel-joint-set-target-motor-speed
   wheel-joint-get-target-motor-speed wheel-joint-set-max-motor-torque
   wheel-joint-get-max-motor-torque wheel-joint-get-current-motor-torque
 

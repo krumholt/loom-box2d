@@ -17,13 +17,13 @@
 (in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(prismatic-joint-enable-spring* prismatic-joint-is-spring-enabled
+  (export '(prismatic-joint-set-spring-enabled prismatic-joint-is-spring-enabled
             prismatic-joint-set-spring-hertz prismatic-joint-get-spring-hertz
             prismatic-joint-set-spring-damping-ratio prismatic-joint-get-spring-damping-ratio
             prismatic-joint-set-target-translation prismatic-joint-get-target-translation
-            prismatic-joint-enable-limit* prismatic-joint-is-limit-enabled
+            prismatic-joint-set-limit-enabled prismatic-joint-is-limit-enabled
             prismatic-joint-get-lower-limit prismatic-joint-get-upper-limit prismatic-joint-set-limits
-            prismatic-joint-enable-motor* prismatic-joint-is-motor-enabled
+            prismatic-joint-set-motor-enabled prismatic-joint-is-motor-enabled
             prismatic-joint-set-target-motor-speed prismatic-joint-get-target-motor-speed
             prismatic-joint-get-current-motor-force
             prismatic-joint-set-max-motor-force prismatic-joint-get-max-motor-force
@@ -54,7 +54,7 @@ when INDEX is B2_NULL_INDEX (C's dummyState for static bodies)."
 ;;; ======================================================================
 ;;; Public API
 
-(defun prismatic-joint-enable-spring* (joint-id enable-spring)
+(defun prismatic-joint-set-spring-enabled (joint-id enable-spring)
   "b2PrismaticJoint_EnableSpring (named with * because PRISMATIC-JOINT-ENABLE-SPRING
 is the slot accessor)"
   (let ((joint (%prismatic joint-id)))
@@ -97,7 +97,7 @@ is the slot accessor)"
   "b2PrismaticJoint_GetTargetTranslation"
   (prismatic-joint-target-translation (%prismatic joint-id)))
 
-(defun prismatic-joint-enable-limit* (joint-id enable-limit)
+(defun prismatic-joint-set-limit-enabled (joint-id enable-limit)
   "b2PrismaticJoint_EnableLimit (named with * because PRISMATIC-JOINT-ENABLE-LIMIT
 is the slot accessor)"
   (let ((joint (%prismatic joint-id)))
@@ -130,7 +130,7 @@ is the slot accessor)"
           (prismatic-joint-upper-translation joint) (max-float lower upper)))
   nil)
 
-(defun prismatic-joint-enable-motor* (joint-id enable-motor)
+(defun prismatic-joint-set-motor-enabled (joint-id enable-motor)
   "b2PrismaticJoint_EnableMotor (named with * because PRISMATIC-JOINT-ENABLE-MOTOR
 is the slot accessor)"
   (let ((joint (%prismatic joint-id)))

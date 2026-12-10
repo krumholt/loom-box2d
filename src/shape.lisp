@@ -63,10 +63,10 @@
             shape-set-restitution shape-get-restitution shape-set-user-material
             shape-get-user-material shape-get-surface-material shape-set-surface-material
             shape-get-filter shape-set-filter
-            shape-enable-sensor-events* shape-are-sensor-events-enabled
-            shape-enable-contact-events* shape-are-contact-events-enabled
-            shape-enable-pre-solve-events* shape-are-pre-solve-events-enabled
-            shape-enable-hit-events* shape-are-hit-events-enabled
+            shape-set-sensor-events-enabled shape-are-sensor-events-enabled
+            shape-set-contact-events-enabled shape-are-contact-events-enabled
+            shape-set-pre-solve-events-enabled shape-are-pre-solve-events-enabled
+            shape-set-hit-events-enabled shape-are-hit-events-enabled
             shape-get-type shape-get-circle shape-get-segment shape-get-chain-segment
             shape-get-capsule shape-get-polygon
             shape-set-circle shape-set-capsule shape-set-segment shape-set-polygon
@@ -1333,7 +1333,7 @@ update sensor overlaps immediately; they are updated the next time step."
         (reset-proxy world shape destroy-proxy))))
   nil)
 
-(defun shape-enable-sensor-events* (shape-id flag)
+(defun shape-set-sensor-events-enabled (shape-id flag)
   "b2Shape_EnableSensorEvents (SHAPE-ENABLE-SENSOR-EVENTS is the slot accessor)"
   (let ((world (get-world-locked (shape-id-world0 shape-id))))
     (when world
@@ -1345,7 +1345,7 @@ update sensor overlaps immediately; they are updated the next time step."
   (let ((world (get-world (shape-id-world0 shape-id))))
     (shape-enable-sensor-events (get-shape world shape-id))))
 
-(defun shape-enable-contact-events* (shape-id flag)
+(defun shape-set-contact-events-enabled (shape-id flag)
   "b2Shape_EnableContactEvents (SHAPE-ENABLE-CONTACT-EVENTS is the slot accessor)"
   (let ((world (get-world-locked (shape-id-world0 shape-id))))
     (when world
@@ -1357,16 +1357,16 @@ update sensor overlaps immediately; they are updated the next time step."
   (let ((world (get-world (shape-id-world0 shape-id))))
     (shape-enable-contact-events (get-shape world shape-id))))
 
-(defun shape-enable-pre-solve-events* (shape-id flag)
+(defun shape-set-pre-solve-events-enabled (shape-id flag)
   "b2Shape_EnablePreSolveEvents (SHAPE-ENABLE-PRE-SOLVE-EVENTS is the slot
 accessor). Refreshes the cached flags of the shape's contacts."
   (let ((world (get-world-locked (shape-id-world0 shape-id)))
         (flag (and flag t)))
     (when (null world)
-      (return-from shape-enable-pre-solve-events* nil))
+      (return-from shape-set-pre-solve-events-enabled nil))
     (let ((shape (get-shape world shape-id)))
       (when (eq (shape-enable-pre-solve-events shape) flag)
-        (return-from shape-enable-pre-solve-events* nil))
+        (return-from shape-set-pre-solve-events-enabled nil))
       (setf (shape-enable-pre-solve-events shape) flag)
       ;; Refresh the cached flags on contacts.
       (let* ((shapes (world-shapes world))
@@ -1415,7 +1415,7 @@ accessor). Refreshes the cached flags of the shape's contacts."
   (let ((world (get-world (shape-id-world0 shape-id))))
     (shape-enable-pre-solve-events (get-shape world shape-id))))
 
-(defun shape-enable-hit-events* (shape-id flag)
+(defun shape-set-hit-events-enabled (shape-id flag)
   "b2Shape_EnableHitEvents (SHAPE-ENABLE-HIT-EVENTS is the slot accessor)"
   (let ((world (get-world-locked (shape-id-world0 shape-id))))
     (when world

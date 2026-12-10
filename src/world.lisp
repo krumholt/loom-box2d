@@ -66,12 +66,12 @@
             contact-is-valid
             ;; settings
             world-enable-sleeping world-is-sleeping-enabled
-            world-enable-warm-starting* world-is-warm-starting-enabled
+            world-set-warm-starting-enabled world-is-warm-starting-enabled
             world-enable-sse2-fallback world-get-awake-body-count
-            world-enable-continuous* world-is-continuous-enabled
+            world-set-continuous-enabled world-is-continuous-enabled
             world-set-restitution-threshold world-get-restitution-threshold
             world-set-restitution-iterations world-get-restitution-iterations
-            world-enable-restitution-propagation* world-is-restitution-propagation-enabled
+            world-set-restitution-propagation-enabled world-is-restitution-propagation-enabled
             world-set-hit-event-threshold world-get-hit-event-threshold
             world-set-contact-tuning world-get-contact-tuning
             world-set-contact-recycle-distance world-get-contact-recycle-distance
@@ -1536,7 +1536,7 @@ that world, else NIL."
   "b2World_IsSleepingEnabled"
   (world-enable-sleep (get-world-from-id world-id)))
 
-(defun world-enable-warm-starting* (world-id flag)
+(defun world-set-warm-starting-enabled (world-id flag)
   "b2World_EnableWarmStarting (named with * because WORLD-ENABLE-WARM-STARTING
 is the slot accessor)."
   (declare (type world-id world-id))
@@ -1559,7 +1559,7 @@ is the slot accessor)."
     (body-sim-array-count
      (solver-set-body-sims (solver-set-array-ref (world-solver-sets world) +awake-set+)))))
 
-(defun world-enable-continuous* (world-id flag)
+(defun world-set-continuous-enabled (world-id flag)
   "b2World_EnableContinuous (named with * because WORLD-ENABLE-CONTINUOUS is the
 slot accessor)."
   (declare (type world-id world-id))
@@ -1595,7 +1595,7 @@ slot accessor)."
   "b2World_GetRestitutionIterations"
   (world-restitution-iterations (get-world-from-id world-id)))
 
-(defun world-enable-restitution-propagation* (world-id flag)
+(defun world-set-restitution-propagation-enabled (world-id flag)
   "b2World_EnableRestitutionPropagation (named with * because
 WORLD-ENABLE-RESTITUTION-PROPAGATION is the slot accessor)."
   (declare (type world-id world-id))

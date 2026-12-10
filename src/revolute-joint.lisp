@@ -17,13 +17,13 @@
 (in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(revolute-joint-enable-spring* revolute-joint-is-spring-enabled
+  (export '(revolute-joint-set-spring-enabled revolute-joint-is-spring-enabled
             revolute-joint-set-spring-hertz revolute-joint-get-spring-hertz
             revolute-joint-set-spring-damping-ratio revolute-joint-get-spring-damping-ratio
             revolute-joint-set-target-angle revolute-joint-get-target-angle
-            revolute-joint-enable-limit* revolute-joint-is-limit-enabled
+            revolute-joint-set-limit-enabled revolute-joint-is-limit-enabled
             revolute-joint-get-lower-limit revolute-joint-get-upper-limit revolute-joint-set-limits
-            revolute-joint-enable-motor* revolute-joint-is-motor-enabled
+            revolute-joint-set-motor-enabled revolute-joint-is-motor-enabled
             revolute-joint-set-target-motor-speed revolute-joint-get-target-motor-speed
             revolute-joint-set-max-motor-torque revolute-joint-get-max-motor-torque
             revolute-joint-set-max-spring-torque revolute-joint-get-max-spring-torque
@@ -55,7 +55,7 @@ when INDEX is B2_NULL_INDEX (C's dummyState for static bodies)."
 ;;; ======================================================================
 ;;; Public API
 
-(defun revolute-joint-enable-spring* (joint-id enable-spring)
+(defun revolute-joint-set-spring-enabled (joint-id enable-spring)
   "b2RevoluteJoint_EnableSpring (named with * because REVOLUTE-JOINT-ENABLE-SPRING
 is the slot accessor)"
   (let ((joint (%revolute joint-id)))
@@ -98,7 +98,7 @@ is the slot accessor)"
   "b2RevoluteJoint_GetTargetAngle"
   (revolute-joint-target-angle (%revolute joint-id)))
 
-(defun revolute-joint-enable-limit* (joint-id enable-limit)
+(defun revolute-joint-set-limit-enabled (joint-id enable-limit)
   "b2RevoluteJoint_EnableLimit (named with * because REVOLUTE-JOINT-ENABLE-LIMIT
 is the slot accessor)"
   (let ((joint (%revolute joint-id)))
@@ -136,7 +136,7 @@ is the slot accessor)"
               (revolute-joint-upper-angle joint) (clamp upper-angle lo hi)))))
   nil)
 
-(defun revolute-joint-enable-motor* (joint-id enable-motor)
+(defun revolute-joint-set-motor-enabled (joint-id enable-motor)
   "b2RevoluteJoint_EnableMotor (named with * because REVOLUTE-JOINT-ENABLE-MOTOR
 is the slot accessor)"
   (let ((joint (%revolute joint-id)))

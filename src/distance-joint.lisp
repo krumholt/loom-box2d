@@ -25,15 +25,15 @@
   (export '(prepare-distance-joint warm-start-distance-joint solve-distance-joint
             get-distance-joint-force
             distance-joint-set-rest-length distance-joint-get-rest-length
-            distance-joint-enable-limit* distance-joint-is-limit-enabled
+            distance-joint-set-limit-enabled distance-joint-is-limit-enabled
             distance-joint-set-limits distance-joint-get-lower-limit distance-joint-get-upper-limit
             distance-joint-get-current-length
-            distance-joint-enable-spring* distance-joint-is-spring-enabled
+            distance-joint-set-spring-enabled distance-joint-is-spring-enabled
             distance-joint-set-spring-force-range distance-joint-get-spring-force-range
             distance-joint-set-spring-hertz distance-joint-set-spring-damping-ratio
             distance-joint-get-spring-hertz distance-joint-get-spring-damping-ratio
             distance-joint-get-spring-force
-            distance-joint-enable-motor* distance-joint-is-motor-enabled
+            distance-joint-set-motor-enabled distance-joint-is-motor-enabled
             distance-joint-set-target-motor-speed distance-joint-get-target-motor-speed
             distance-joint-get-current-motor-force
             distance-joint-set-max-motor-force distance-joint-get-max-motor-force)))
@@ -87,7 +87,7 @@ b2_identityBodyState (the dummy state of a static body) for +NULL-INDEX+."
   (declare (type joint-id joint-id))
   (distance-joint-length (joint-sim-distance-joint (get-joint-sim-check-type joint-id :distance))))
 
-(defun distance-joint-enable-limit* (joint-id enable-limit)
+(defun distance-joint-set-limit-enabled (joint-id enable-limit)
   "b2DistanceJoint_EnableLimit (named with * because DISTANCE-JOINT-ENABLE-LIMIT
 is the struct slot accessor)."
   (declare (type joint-id joint-id))
@@ -143,7 +143,7 @@ is the struct slot accessor)."
               ((d v2) (v2- pb pa)))
         (v2-length d)))))
 
-(defun distance-joint-enable-spring* (joint-id enable-spring)
+(defun distance-joint-set-spring-enabled (joint-id enable-spring)
   "b2DistanceJoint_EnableSpring (named with * because DISTANCE-JOINT-ENABLE-SPRING
 is the struct slot accessor)."
   (declare (type joint-id joint-id))
@@ -211,7 +211,7 @@ when the spring is disabled."
         (* (distance-joint-impulse joint) (world-inv-h world))
         0f0)))
 
-(defun distance-joint-enable-motor* (joint-id enable-motor)
+(defun distance-joint-set-motor-enabled (joint-id enable-motor)
   "b2DistanceJoint_EnableMotor (named with * because DISTANCE-JOINT-ENABLE-MOTOR
 is the struct slot accessor). Resets the motor impulse when the flag changes."
   (declare (type joint-id joint-id))

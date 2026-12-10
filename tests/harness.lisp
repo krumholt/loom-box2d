@@ -67,9 +67,17 @@ is closed, so measuring one call hides an allocation of a few bytes most of
 the time and reports a whole region now and then: measure enough calls that a
 16-byte allocation per call fills several regions (the default of IS-NON-CONSING)."
   (funcall thunk)
-  (let ((before (sb-ext:get-bytes-consed)))
-    (dotimes (i iterations) (funcall thunk))
-    (- (sb-ext:get-bytes-consed) before)))
+  ;; The counter is process-wide: another thread (the finalizer thread, a worker
+  ;; of an earlier world shutting down) can allocate during the measurement.
+  ;; An allocation in THUNK repeats, a stray one does not, so take the least of
+  ;; up to three measurements.
+  (let ((least nil))
+    (dotimes (attempt 3 least)
+      (let ((before (sb-ext:get-bytes-consed)))
+        (dotimes (i iterations) (funcall thunk))
+        (let ((bytes (- (sb-ext:get-bytes-consed) before)))
+          (when (or (null least) (< bytes least)) (setf least bytes))
+          (when (zerop bytes) (return least)))))))
 
 (defmacro is-non-consing ((&key (iterations 8192) (name nil)) &body body)
   "BODY (run ITERATIONS + 1 times) conses nothing at all."

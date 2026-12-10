@@ -206,7 +206,7 @@ int main( void )
 		step( worldId );
 	}
 
-	CALL_VOID_B( 0, "revolute-joint-enable-spring*", b2RevoluteJoint_EnableSpring, true );
+	CALL_VOID_B( 0, "revolute-joint-set-spring-enabled", b2RevoluteJoint_EnableSpring, true );
 	CALL_VOID_F( 0, "revolute-joint-set-spring-hertz", b2RevoluteJoint_SetSpringHertz, 4.0f );
 	CALL_VOID_F( 0, "revolute-joint-set-spring-damping-ratio", b2RevoluteJoint_SetSpringDampingRatio, 0.3f );
 	CALL_VOID_F( 0, "revolute-joint-set-target-angle", b2RevoluteJoint_SetTargetAngle, -0.2f );
@@ -217,10 +217,10 @@ int main( void )
 	CALL_F( 0, "revolute-joint-get-lower-limit", b2RevoluteJoint_GetLowerLimit );
 	CALL_F( 0, "revolute-joint-get-upper-limit", b2RevoluteJoint_GetUpperLimit );
 	CALL_VOID_FF( 0, "revolute-joint-set-limits", b2RevoluteJoint_SetLimits, -0.3f, 0.4f );
-	CALL_VOID_B( 0, "revolute-joint-enable-motor*", b2RevoluteJoint_EnableMotor, true );
+	CALL_VOID_B( 0, "revolute-joint-set-motor-enabled", b2RevoluteJoint_EnableMotor, true );
 	CALL_VOID_F( 0, "revolute-joint-set-target-motor-speed", b2RevoluteJoint_SetTargetMotorSpeed, -2.0f );
 	CALL_VOID_F( 0, "revolute-joint-set-max-motor-torque", b2RevoluteJoint_SetMaxMotorTorque, 20.0f );
-	CALL_VOID_B( 1, "revolute-joint-enable-limit*", b2RevoluteJoint_EnableLimit, true );
+	CALL_VOID_B( 1, "revolute-joint-set-limit-enabled", b2RevoluteJoint_EnableLimit, true );
 	CALL_VOID_FF( 1, "revolute-joint-set-limits", b2RevoluteJoint_SetLimits, -0.1f, 0.2f );
 	CALL_F( 1, "revolute-joint-get-lower-limit", b2RevoluteJoint_GetLowerLimit );
 	CALL_F( 1, "revolute-joint-get-upper-limit", b2RevoluteJoint_GetUpperLimit );
@@ -230,10 +230,10 @@ int main( void )
 		step( worldId );
 	}
 
-	CALL_VOID_B( 0, "revolute-joint-enable-spring*", b2RevoluteJoint_EnableSpring, false );
-	CALL_VOID_B( 0, "revolute-joint-enable-limit*", b2RevoluteJoint_EnableLimit, false );
-	CALL_VOID_B( 1, "revolute-joint-enable-motor*", b2RevoluteJoint_EnableMotor, false );
-	CALL_VOID_B( 1, "revolute-joint-enable-motor*", b2RevoluteJoint_EnableMotor, false );
+	CALL_VOID_B( 0, "revolute-joint-set-spring-enabled", b2RevoluteJoint_EnableSpring, false );
+	CALL_VOID_B( 0, "revolute-joint-set-limit-enabled", b2RevoluteJoint_EnableLimit, false );
+	CALL_VOID_B( 1, "revolute-joint-set-motor-enabled", b2RevoluteJoint_EnableMotor, false );
+	CALL_VOID_B( 1, "revolute-joint-set-motor-enabled", b2RevoluteJoint_EnableMotor, false );
 	CALL_B( 1, "revolute-joint-is-motor-enabled", b2RevoluteJoint_IsMotorEnabled );
 
 	for ( int i = 0; i < 20; ++i )

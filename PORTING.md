@@ -84,7 +84,10 @@ signatures are derived mechanically from the C declarations*:
    `types.lisp`/`world-types.lisp`, a CL symbol, a loom-math symbol), append
    `*`: `b2MakeRot`-style clashes become `name*`. Check with
    `(find-symbol "NAME" :loom-box2d/internal)` after loading the system; list every such
-   case in your report.
+   case in your report. Exception: the public setters `b2X_EnableY` whose name
+   clashes with a slot accessor are `x-set-y-enabled` (`b2World_EnableContinuous`
+   → `world-set-continuous-enabled`), matching `x-is-y-enabled`, so no public
+   name ends in `*`.
 2. **Parameters** keep the C order. A pointer to a struct is the object; an id
    is the integer id (see DATA-MODEL.md); `b2World*` is the `world`; a callback
    + `void* context` pair is one function object.

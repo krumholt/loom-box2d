@@ -202,7 +202,7 @@ int main( void )
 		step( worldId );
 	}
 
-	CALL_VOID_B( 0, "prismatic-joint-enable-spring*", b2PrismaticJoint_EnableSpring, true );
+	CALL_VOID_B( 0, "prismatic-joint-set-spring-enabled", b2PrismaticJoint_EnableSpring, true );
 	CALL_VOID_F( 0, "prismatic-joint-set-spring-hertz", b2PrismaticJoint_SetSpringHertz, 4.0f );
 	CALL_VOID_F( 0, "prismatic-joint-set-spring-damping-ratio", b2PrismaticJoint_SetSpringDampingRatio, 0.3f );
 	CALL_VOID_F( 0, "prismatic-joint-set-target-translation", b2PrismaticJoint_SetTargetTranslation, -0.2f );
@@ -211,9 +211,9 @@ int main( void )
 	CALL_F( 0, "prismatic-joint-get-upper-limit", b2PrismaticJoint_GetUpperLimit );
 	CALL_VOID_F( 0, "prismatic-joint-set-target-motor-speed", b2PrismaticJoint_SetTargetMotorSpeed, -1.0f );
 	CALL_VOID_F( 0, "prismatic-joint-set-max-motor-force", b2PrismaticJoint_SetMaxMotorForce, 50.0f );
-	CALL_VOID_B( 1, "prismatic-joint-enable-limit*", b2PrismaticJoint_EnableLimit, true );
+	CALL_VOID_B( 1, "prismatic-joint-set-limit-enabled", b2PrismaticJoint_EnableLimit, true );
 	CALL_VOID_FF( 1, "prismatic-joint-set-limits", b2PrismaticJoint_SetLimits, -0.1f, 0.2f );
-	CALL_VOID_B( 1, "prismatic-joint-enable-motor*", b2PrismaticJoint_EnableMotor, true );
+	CALL_VOID_B( 1, "prismatic-joint-set-motor-enabled", b2PrismaticJoint_EnableMotor, true );
 	CALL_VOID_F( 1, "prismatic-joint-set-max-motor-force", b2PrismaticJoint_SetMaxMotorForce, 5.0f );
 	CALL_VOID_F( 1, "prismatic-joint-set-target-motor-speed", b2PrismaticJoint_SetTargetMotorSpeed, 2.0f );
 
@@ -222,10 +222,10 @@ int main( void )
 		step( worldId );
 	}
 
-	CALL_VOID_B( 0, "prismatic-joint-enable-spring*", b2PrismaticJoint_EnableSpring, false );
-	CALL_VOID_B( 0, "prismatic-joint-enable-limit*", b2PrismaticJoint_EnableLimit, false );
-	CALL_VOID_B( 1, "prismatic-joint-enable-motor*", b2PrismaticJoint_EnableMotor, false );
-	CALL_VOID_B( 1, "prismatic-joint-enable-motor*", b2PrismaticJoint_EnableMotor, false );
+	CALL_VOID_B( 0, "prismatic-joint-set-spring-enabled", b2PrismaticJoint_EnableSpring, false );
+	CALL_VOID_B( 0, "prismatic-joint-set-limit-enabled", b2PrismaticJoint_EnableLimit, false );
+	CALL_VOID_B( 1, "prismatic-joint-set-motor-enabled", b2PrismaticJoint_EnableMotor, false );
+	CALL_VOID_B( 1, "prismatic-joint-set-motor-enabled", b2PrismaticJoint_EnableMotor, false );
 	CALL_B( 1, "prismatic-joint-is-motor-enabled", b2PrismaticJoint_IsMotorEnabled );
 
 	for ( int i = 0; i < 20; ++i )

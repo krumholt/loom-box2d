@@ -167,7 +167,7 @@ static void distanceJoint( void )
 	SET_F( "distance-joint-set-rest-length", b2DistanceJoint_SetRestLength, 2.5f );
 	GET_F( "distance-joint-get-rest-length", b2DistanceJoint_GetRestLength( g_joint ) );
 	GET_B( "distance-joint-is-limit-enabled", b2DistanceJoint_IsLimitEnabled( g_joint ) );
-	SET_B( "distance-joint-enable-limit*", b2DistanceJoint_EnableLimit, true );
+	SET_B( "distance-joint-set-limit-enabled", b2DistanceJoint_EnableLimit, true );
 	GET_B( "distance-joint-is-limit-enabled", b2DistanceJoint_IsLimitEnabled( g_joint ) );
 	op( "distance-joint-set-limits" );
 	gf( 3.0f );
@@ -192,7 +192,7 @@ static void distanceJoint( void )
 	b2DistanceJoint_SetLimits( g_joint, 1.5f, 3.0f );
 	done();
 	GET_B( "distance-joint-is-spring-enabled", b2DistanceJoint_IsSpringEnabled( g_joint ) );
-	SET_B( "distance-joint-enable-spring*", b2DistanceJoint_EnableSpring, true );
+	SET_B( "distance-joint-set-spring-enabled", b2DistanceJoint_EnableSpring, true );
 	GET_B( "distance-joint-is-spring-enabled", b2DistanceJoint_IsSpringEnabled( g_joint ) );
 	SET_F( "distance-joint-set-spring-hertz", b2DistanceJoint_SetSpringHertz, 4.0f );
 	SET_F( "distance-joint-set-spring-damping-ratio", b2DistanceJoint_SetSpringDampingRatio, 0.5f );
@@ -214,7 +214,7 @@ static void distanceJoint( void )
 		done();
 	}
 	GET_B( "distance-joint-is-motor-enabled", b2DistanceJoint_IsMotorEnabled( g_joint ) );
-	SET_B( "distance-joint-enable-motor*", b2DistanceJoint_EnableMotor, true );
+	SET_B( "distance-joint-set-motor-enabled", b2DistanceJoint_EnableMotor, true );
 	GET_B( "distance-joint-is-motor-enabled", b2DistanceJoint_IsMotorEnabled( g_joint ) );
 	SET_F( "distance-joint-set-target-motor-speed", b2DistanceJoint_SetTargetMotorSpeed, 1.5f );
 	GET_F( "distance-joint-get-target-motor-speed", b2DistanceJoint_GetTargetMotorSpeed( g_joint ) );
@@ -228,11 +228,11 @@ static void distanceJoint( void )
 		GET_F( "distance-joint-get-spring-force", b2DistanceJoint_GetSpringForce( g_joint ) );
 		GET_F( "distance-joint-get-current-motor-force", b2DistanceJoint_GetCurrentMotorForce( g_joint ) );
 	}
-	SET_B( "distance-joint-enable-motor*", b2DistanceJoint_EnableMotor, true );
+	SET_B( "distance-joint-set-motor-enabled", b2DistanceJoint_EnableMotor, true );
 	GET_F( "distance-joint-get-current-motor-force", b2DistanceJoint_GetCurrentMotorForce( g_joint ) );
-	SET_B( "distance-joint-enable-motor*", b2DistanceJoint_EnableMotor, false );
+	SET_B( "distance-joint-set-motor-enabled", b2DistanceJoint_EnableMotor, false );
 	GET_F( "distance-joint-get-current-motor-force", b2DistanceJoint_GetCurrentMotorForce( g_joint ) );
-	SET_B( "distance-joint-enable-spring*", b2DistanceJoint_EnableSpring, false );
+	SET_B( "distance-joint-set-spring-enabled", b2DistanceJoint_EnableSpring, false );
 	GET_F( "distance-joint-get-spring-force", b2DistanceJoint_GetSpringForce( g_joint ) );
 	step();
 	GET_F( "distance-joint-get-current-length", b2DistanceJoint_GetCurrentLength( g_joint ) );

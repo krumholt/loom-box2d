@@ -17,12 +17,12 @@
 (in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(wheel-joint-enable-spring* wheel-joint-is-spring-enabled
+  (export '(wheel-joint-set-spring-enabled wheel-joint-is-spring-enabled
             wheel-joint-set-spring-hertz wheel-joint-get-spring-hertz
             wheel-joint-set-spring-damping-ratio wheel-joint-get-spring-damping-ratio
-            wheel-joint-enable-limit* wheel-joint-is-limit-enabled
+            wheel-joint-set-limit-enabled wheel-joint-is-limit-enabled
             wheel-joint-get-lower-limit wheel-joint-get-upper-limit wheel-joint-set-limits
-            wheel-joint-enable-motor* wheel-joint-is-motor-enabled
+            wheel-joint-set-motor-enabled wheel-joint-is-motor-enabled
             wheel-joint-set-target-motor-speed wheel-joint-get-target-motor-speed
             wheel-joint-get-current-motor-torque
             wheel-joint-set-max-motor-torque wheel-joint-get-max-motor-torque
@@ -52,7 +52,7 @@ when INDEX is B2_NULL_INDEX (C's dummyState for static bodies)."
 ;;; ======================================================================
 ;;; Public API
 
-(defun wheel-joint-enable-spring* (joint-id enable-spring)
+(defun wheel-joint-set-spring-enabled (joint-id enable-spring)
   "b2WheelJoint_EnableSpring (named with * because WHEEL-JOINT-ENABLE-SPRING is
 the slot accessor)"
   (let ((joint (%wheel joint-id)))
@@ -85,7 +85,7 @@ the slot accessor)"
   "b2WheelJoint_GetSpringDampingRatio"
   (wheel-joint-damping-ratio (%wheel joint-id)))
 
-(defun wheel-joint-enable-limit* (joint-id enable-limit)
+(defun wheel-joint-set-limit-enabled (joint-id enable-limit)
   "b2WheelJoint_EnableLimit (named with * because WHEEL-JOINT-ENABLE-LIMIT is the
 slot accessor)"
   (let ((joint (%wheel joint-id)))
@@ -118,7 +118,7 @@ slot accessor)"
           (wheel-joint-upper-translation joint) (max-float lower upper)))
   nil)
 
-(defun wheel-joint-enable-motor* (joint-id enable-motor)
+(defun wheel-joint-set-motor-enabled (joint-id enable-motor)
   "b2WheelJoint_EnableMotor (named with * because WHEEL-JOINT-ENABLE-MOTOR is the
 slot accessor)"
   (let ((joint (%wheel joint-id)))

@@ -194,7 +194,7 @@ int main( void )
 		step( worldId );
 	}
 
-	CALL_VOID_B( 0, "wheel-joint-enable-spring*", b2WheelJoint_EnableSpring, true );
+	CALL_VOID_B( 0, "wheel-joint-set-spring-enabled", b2WheelJoint_EnableSpring, true );
 	CALL_VOID_F( 0, "wheel-joint-set-spring-hertz", b2WheelJoint_SetSpringHertz, 4.0f );
 	CALL_VOID_F( 0, "wheel-joint-set-spring-damping-ratio", b2WheelJoint_SetSpringDampingRatio, 0.3f );
 	CALL_VOID_FF( 0, "wheel-joint-set-limits", b2WheelJoint_SetLimits, -0.3f, 0.4f );
@@ -202,10 +202,10 @@ int main( void )
 	CALL_F( 0, "wheel-joint-get-upper-limit", b2WheelJoint_GetUpperLimit );
 	CALL_VOID_F( 0, "wheel-joint-set-target-motor-speed", b2WheelJoint_SetTargetMotorSpeed, -1.0f );
 	CALL_VOID_F( 0, "wheel-joint-set-max-motor-torque", b2WheelJoint_SetMaxMotorTorque, 50.0f );
-	CALL_VOID_B( 1, "wheel-joint-enable-spring*", b2WheelJoint_EnableSpring, false );
-	CALL_VOID_B( 1, "wheel-joint-enable-limit*", b2WheelJoint_EnableLimit, true );
+	CALL_VOID_B( 1, "wheel-joint-set-spring-enabled", b2WheelJoint_EnableSpring, false );
+	CALL_VOID_B( 1, "wheel-joint-set-limit-enabled", b2WheelJoint_EnableLimit, true );
 	CALL_VOID_FF( 1, "wheel-joint-set-limits", b2WheelJoint_SetLimits, -0.1f, 0.2f );
-	CALL_VOID_B( 1, "wheel-joint-enable-motor*", b2WheelJoint_EnableMotor, true );
+	CALL_VOID_B( 1, "wheel-joint-set-motor-enabled", b2WheelJoint_EnableMotor, true );
 	CALL_VOID_F( 1, "wheel-joint-set-max-motor-torque", b2WheelJoint_SetMaxMotorTorque, 5.0f );
 	CALL_VOID_F( 1, "wheel-joint-set-target-motor-speed", b2WheelJoint_SetTargetMotorSpeed, 2.0f );
 
@@ -214,10 +214,10 @@ int main( void )
 		step( worldId );
 	}
 
-	CALL_VOID_B( 0, "wheel-joint-enable-spring*", b2WheelJoint_EnableSpring, false );
-	CALL_VOID_B( 0, "wheel-joint-enable-limit*", b2WheelJoint_EnableLimit, false );
-	CALL_VOID_B( 1, "wheel-joint-enable-motor*", b2WheelJoint_EnableMotor, false );
-	CALL_VOID_B( 1, "wheel-joint-enable-motor*", b2WheelJoint_EnableMotor, false );
+	CALL_VOID_B( 0, "wheel-joint-set-spring-enabled", b2WheelJoint_EnableSpring, false );
+	CALL_VOID_B( 0, "wheel-joint-set-limit-enabled", b2WheelJoint_EnableLimit, false );
+	CALL_VOID_B( 1, "wheel-joint-set-motor-enabled", b2WheelJoint_EnableMotor, false );
+	CALL_VOID_B( 1, "wheel-joint-set-motor-enabled", b2WheelJoint_EnableMotor, false );
 	CALL_B( 1, "wheel-joint-is-motor-enabled", b2WheelJoint_IsMotorEnabled );
 
 	for ( int i = 0; i < 20; ++i )
