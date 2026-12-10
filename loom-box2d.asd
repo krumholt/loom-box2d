@@ -1,0 +1,30 @@
+(asdf:defsystem #:loom-box2d
+  :description "A Common Lisp (SBCL) port of box2d v3, built on loom-math."
+  :license "MIT"
+  :version "0.0.1"
+  :depends-on (#:loom-math)
+  :serial t
+  :pathname "src/"
+  :components ((:file "package")
+               (:file "core")             ; constants, assertions, integer types
+               (:file "collision-types")  ; shapes, proxies, manifolds (collision.h)
+               ;; --- stage 1: leaves that depend only on the math
+               (:file "containers")       ; growable arrays, id pool, bit set, hash set
+               (:file "geometry")         ; geometry.c
+               (:file "hull")             ; hull.c
+               (:file "distance")         ; distance.c
+               (:file "dynamic-tree"))    ; dynamic_tree.c
+  :in-order-to ((asdf:test-op (asdf:test-op #:loom-box2d/test))))
+
+(asdf:defsystem #:loom-box2d/test
+  :depends-on (#:loom-box2d)
+  :serial t
+  :pathname "tests/"
+  :components ((:file "harness")
+               (:file "core")
+               (:file "containers")
+               (:file "geometry")
+               (:file "hull")
+               (:file "distance")
+               (:file "dynamic-tree"))
+  :perform (asdf:test-op (op c) (uiop:symbol-call '#:loom-box2d/test '#:run)))

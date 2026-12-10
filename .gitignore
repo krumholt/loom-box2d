@@ -1,0 +1,4 @@
+*.fasl
+/tests/golden/build/
+/.worktrees/
+/reference
