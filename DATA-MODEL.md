@@ -406,9 +406,10 @@ Capacity, alignment and clearing:
 - **Capacity.** `(ensure-wide-contact-capacity ctx block-count lanes)` grows both arrays and never shrinks them. It replaces `b2StackAlloc`.
   - The float array is at least 32768 + 4 floats (≥ 128 KiB), so the GC never moves it.
   - With base offset 4, 8-wide blocks start 32-byte aligned (loom-math perf-notes Q2).
+  - Every 4-wide field (base 4 + 140 floats per block) is 16-byte aligned in any SBCL vector; `wcref` / `wcv2-ref` rely on it (`wref-aligned`: MOVAPS, and loads folded into SSE arithmetic as memory operands, which must be aligned). Safe code checks the alignment.
 - **Clearing.** `(clear-wide-contact-block floats indices block lanes)` is the memset of a color's tail block.
 - **Writing lanes (prepare).**
-  - The prepare stage must write lanes with scalar stores in one pass: `(setf (aref floats (+ base (* f lanes) lane)) x)`.
+  - The prepare stage must write lanes with scalar stores in one pass: `(setf (aref floats (+ base+lane (* f lanes))) x)`, with `base+lane` bound once per lane so the field offset folds into the address (`%csw-lane`).
   - Only then may wide passes run. Never build f32.8 values from run-time scalars (AVX/SSE transition, see PORTING.md).
 - **Colors.** `graph-color-wide-constraint-start` (first block) and `-wide-constraint-count` replace the C union's pointer.
 
