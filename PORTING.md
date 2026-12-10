@@ -120,6 +120,16 @@ signatures are derived mechanically from the C declarations*:
   header of `src/dynamic-tree.lisp`. Its AABBs are a flat float array in
   loom-math's `wide-aabb` layout.
 - `+flt-epsilon+` and `+flt-max+` are in `src/geometry.lisp`.
+- The step is `world-step` → `begin-solve`, `begin-finalize`, `begin-bullets`,
+  `end-bullets` (solver.c); there is no `b2SolverStep` at this revision. Task
+  staging (`stage-parallel-for`, `stage-deferred-task`, the `step-driver`)
+  lives in `src/world.lisp` for now.
+- `get-body-state` returns the awake-set state index (or NIL) and the state
+  data vector as second value.
+- Helper names private to a file should carry the file's name
+  (`%shape-check-input`), because all files share one package.
+- `tests/scenes.lisp` is the whole-scene test bed:
+  `(loom-box2d/test::run-scene "pyramid" :steps 10)`.
 - At this revision the `collide-*` functions take one *relative* transform
   (B in A's frame, from `wxf-inv-mul`) and fill a `local-manifold`.
 - gcc on x86-64 always takes box2d's SSE2 branches (e.g. in
@@ -149,8 +159,8 @@ signatures are derived mechanically from the C declarations*:
 | 0 | `core`, `collision-types` | done |
 | 1 | `containers`, `geometry` + `hull`, `distance`, `dynamic-tree` | done |
 | 2a | `manifold`; `types` and `world-types` (see `DATA-MODEL.md`) | done |
-| 2b | `solver-set`, `constraint-graph`, `island`, `broad-phase`, `sensor`, `shape`, `contact`, `body`, `world` (create, step driver, collide, events, settings) | in progress |
-| 3 | `joint` and the joint types, `contact-solver` (scalar and wide), `solver`, `world-query` (overlap, casts, mover, explode), `chain-builder` | |
+| 2b | `solver-set`, `constraint-graph`, `island`, `broad-phase`, `sensor`, `shape`, `contact`, `body`, `world` (create, step driver, collide, events, settings) | done; whole-world tests wait for stage 3 |
+| 3 | `joint` and the joint types, `contact-solver` (scalar and wide), `solver`, `world-query` (overlap, casts, mover, explode), `chain-builder` | in progress |
 | 4 | determinism tests against box2d on whole scenes; benchmarks against C | |
 
 Threading: the first complete version steps single-threaded. box2d's task
