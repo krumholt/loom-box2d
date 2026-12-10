@@ -1,28 +1,9 @@
 ;;;; tests for src/world.lisp (golden: tests/golden/world.c)
 ;;;;
 ;;;; Every test runs on a fresh world registry, as the C golden program starts
-;;;; with an empty b2_worlds. Broad phase and constraint graph creation belong
-;;;; to other files; while they are not defined, WITH-WORLD-STUBS supplies no-op
-;;;; versions (the default-constructed broad phase and graph are used) and
-;;;; removes them afterwards.
+;;;; with an empty b2_worlds.
 
 (in-package #:loom-box2d/test)
-
-(defmacro with-fresh-worlds (&body body)
-  `(let ((*worlds* (make-array +max-worlds+ :initial-element nil)))
-     ,@body))
-
-(defun call-with-world-stubs (fn)
-  (let ((stubbed '()))
-    (dolist (name '(loom-box2d::create-broad-phase loom-box2d::create-graph))
-      (unless (fboundp name)
-        (setf (fdefinition name) (lambda (object capacity) (declare (ignore object capacity)) nil))
-        (push name stubbed)))
-    (unwind-protect (funcall fn)
-      (mapc #'fmakunbound stubbed))))
-
-(defmacro with-world-stubs (&body body)
-  `(call-with-world-stubs (lambda () ,@body)))
 
 (defun world-golden (key)
   (remove-if-not (lambda (form) (eq (first form) key)) (read-golden "world")))
@@ -160,7 +141,7 @@ the first differing key."
 
 (deftest world-creation
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((creates (world-golden :create))
              (settings (world-golden :settings))
              (id0 (create-world (golden-world-def :default)))
@@ -174,19 +155,20 @@ the first differing key."
         ;; the port always runs one worker
         (is (= 1 (world-worker-count (get-world-from-id id1))))
         (is (= 1 (task-context-array-count (world-task-contexts (get-world-from-id id1)))))
-        ;; invalid defs
-        (let ((bads (world-golden :bad-def)))
-          (flet ((bad (fn)
-                   (let ((def (default-world-def)))
-                     (funcall fn def)
-                     (wid (create-world def)))))
-            (is-gold (second (first bads))
-                     (bad (lambda (d) (setf (world-def-maximum-linear-speed d) 0f0))))
-            (is-gold (second (second bads))
-                     (bad (lambda (d) (setf (world-def-restitution-iterations d) -1))))
-            (is-gold (second (third bads))
-                     (bad (lambda (d) (setf (world-def-contact-hertz d)
-                                            (sb-kernel:make-single-float #x7FC00000)))))))
+        ;; invalid defs (B2_CHECK_INPUT asserts first: release builds only)
+        (unless (debug-build-p)
+          (let ((bads (world-golden :bad-def)))
+            (flet ((bad (fn)
+                     (let ((def (default-world-def)))
+                       (funcall fn def)
+                       (wid (create-world def)))))
+              (is-gold (second (first bads))
+                       (bad (lambda (d) (setf (world-def-maximum-linear-speed d) 0f0))))
+              (is-gold (second (second bads))
+                       (bad (lambda (d) (setf (world-def-restitution-iterations d) -1))))
+              (is-gold (second (third bads))
+                       (bad (lambda (d) (setf (world-def-contact-hertz d)
+                                              (sb-kernel:make-single-float #x7FC00000))))))))
         ;; create-world's initial state passes the validators
         (dolist (id (list id0 id1 id2))
           (let ((w (get-world-from-id id)))
@@ -196,7 +178,7 @@ the first differing key."
 
 (deftest world-setting-accessors
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((golden (world-golden :settings))
              (nan (sb-kernel:make-single-float #x7FC00000))
              (w0 (create-world (golden-world-def :default))))
@@ -227,15 +209,17 @@ the first differing key."
         (world-set-worker-count w0 1000)
         (world-enable-sleeping w0 t)
         (check-form (fifth golden) (world-settings "workers-1000" w0))
-        (world-set-restitution-threshold w0 nan)
-        (world-set-restitution-iterations w0 -4)
-        (world-set-hit-event-threshold w0 sb-ext:single-float-positive-infinity)
-        (world-set-contact-tuning w0 nan 1f0 1f0)
-        (world-set-contact-recycle-distance w0 nan)
-        (world-set-max-linear-speed w0 0f0)
-        (world-set-max-linear-speed w0 -1f0)
-        (world-set-gravity w0 (values nan 0f0))
-        (check-form (sixth golden) (world-settings "rejected" w0))
+        ;; invalid values (B2_CHECK_INPUT asserts first: release builds only)
+        (unless (debug-build-p)
+          (world-set-restitution-threshold w0 nan)
+          (world-set-restitution-iterations w0 -4)
+          (world-set-hit-event-threshold w0 sb-ext:single-float-positive-infinity)
+          (world-set-contact-tuning w0 nan 1f0 1f0)
+          (world-set-contact-recycle-distance w0 nan)
+          (world-set-max-linear-speed w0 0f0)
+          (world-set-max-linear-speed w0 -1f0)
+          (world-set-gravity w0 (values nan 0f0))
+          (check-form (sixth golden) (world-settings "rejected" w0)))
         ;; settings without a C golden
         (let ((world (get-world-from-id w0))
               (f1 (lambda (&rest r) (declare (ignore r)) 0.5f0))
@@ -251,13 +235,15 @@ the first differing key."
           (is (eq f2 (world-custom-filter-fcn world)))
           (is (eq f2 (world-pre-solve-fcn world)))
           (is (null (world-pre-continuous-fcn world)))
-          ;; a locked world ignores setters and reports 0 workers
-          (setf (world-locked world) t)
-          (world-set-friction-callback w0 nil)
-          (is (eq f1 (world-friction-callback world)))
-          (is (= 0 (world-get-worker-count w0)))
-          (is (null (world-get-body-events w0)))
-          (setf (world-locked world) nil)
+          ;; a locked world ignores setters and reports 0 workers (box2d
+          ;; asserts world->locked == false first: release behaviour only)
+          (unless (debug-build-p)
+            (setf (world-locked world) t)
+            (world-set-friction-callback w0 nil)
+            (is (eq f1 (world-friction-callback world)))
+            (is (= 0 (world-get-worker-count w0)))
+            (is (null (world-get-body-events w0)))
+            (setf (world-locked world) nil))
           ;; event getters on a new world: empty arrays, end events from buffer 1
           (is (= 0 (body-move-event-array-count (world-get-body-events w0))))
           (is (eq (svref (world-contact-end-events world) 1)
@@ -271,7 +257,7 @@ the first differing key."
 
 (deftest world-prepare-step-context
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((golden (world-golden :step-context))
              (ws (create-world (default-world-def)))
              (world (get-world-from-id ws))
@@ -310,7 +296,7 @@ the first differing key."
 
 (deftest world-registry-and-ids
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((valid (mapcar #'third (world-golden :valid)))
              (def (default-world-def))
              (w0 (create-world def))
@@ -361,7 +347,7 @@ the first differing key."
 (deftest world-task-staging
   ;; task.c in its serial form: batches, the deferred tree task, parallel-for blocks
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((id (create-world (default-world-def)))
              (world (get-world-from-id id))
              (context (world-step-context world))

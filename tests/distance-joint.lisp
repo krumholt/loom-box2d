@@ -185,10 +185,7 @@ once warm."
                  (funcall (%jb-joint-fns-warm-start fns) js context)
                  (funcall (%jb-joint-fns-solve fns) js context t)
                  (funcall (%jb-joint-fns-solve fns) js context nil))))
-        (cycle)
-        (let ((before (sb-ext:get-bytes-consed)))
-          (dotimes (i 1000) (cycle))
-          (is= 0 (- (sb-ext:get-bytes-consed) before)))))))
+        (is-non-consing (:name cycle) (cycle))))))
 
 ;;; ------------------------------------------------------------ distance joint
 
@@ -219,12 +216,7 @@ once warm."
 ;;; ------------------------------------------------------------ the typed API (all six types)
 ;;; tests/golden/distance-joint-api.c: on a real world (a ground box and two
 ;;; dynamic boxes), one joint per type made with b2Create<Type>Joint, then a
-;;; script of API calls and world steps. Needs the joint creation of joint.lisp,
-;;; and the solver for the steps: skipped until those exist.
-
-(defparameter *jb-step-functions*
-  '(begin-solve begin-finalize begin-bullets end-bullets prepare-joint warm-start-joint solve-joint)
-  "What a world step needs beyond stage 2b.")
+;;; script of API calls and world steps.
 
 (defun %jb-api-joint-def (type a b)
   "The joint def distance-joint-api.c makes for TYPE between bodies A and B."
@@ -282,23 +274,14 @@ once warm."
                   (funcall (%jb-create-joint-fn type) world-id (%jb-api-joint-def type a b))))))))
 
 (defun %jb-run-api-golden (type test-name)
-  "Replay the API script of joint TYPE from distance-joint-api.sexp, as far as
-the ported code allows."
-  (let ((missing (%missing 'get-joint-sim-check-type (%jb-create-joint-fn type))))
-    (when missing
-      (%skip test-name "not yet defined: ~{~(~a~)~^ ~}" missing)
-      (return-from %jb-run-api-golden nil)))
-  (let ((ops (cddr (find type (read-golden "distance-joint-api") :key #'second)))
-        (step-missing (apply #'%missing *jb-step-functions*)))
+  "Replay the API script of joint TYPE from distance-joint-api.sexp."
+  (declare (ignore test-name))
+  (let ((ops (cddr (find type (read-golden "distance-joint-api") :key #'second))))
     (multiple-value-bind (world-id joint-id) (%jb-api-setup type)
       (loop for op in ops
             for k from 0
             do (if (eq (first op) :step)
-                   (if step-missing
-                       (progn (%skip test-name "ran ~d of ~d operations; the rest needs a world step: ~{~(~a~)~^ ~}"
-                                     k (length ops) step-missing)
-                              (return))
-                       (with-ieee-arithmetic () (world-step world-id (/ 1f0 60f0) 4)))
+                   (with-ieee-arithmetic () (world-step world-id (/ 1f0 60f0) 4))
                    (destructuring-bind (name args results) op
                      (let ((got (with-ieee-arithmetic ()
                                   (multiple-value-list

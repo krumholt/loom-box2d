@@ -16,7 +16,11 @@
 ;;;;
 ;;;; Callbacks are functions (no void* context). Tree callbacks are DYNAMIC-
 ;;;; EXTENT closures and all scratch inputs and outputs are stack-allocated, so
-;;;; a query allocates nothing apart from what the user callback does.
+;;;; the overlap queries, the explosion and the mover queries allocate
+;;;; nothing (beyond what the user callback does). The cast callbacks receive
+;;;; the hit point as two double-floats in a full call, which SBCL boxes:
+;;;; 32 bytes per reported hit, the only allocation of a cast (measured by
+;;;; WORLD-QUERY-NO-ALLOCATION).
 ;;;; Sensor shapes are not special here: box2d's queries test every shape in
 ;;;; the trees that passes b2ShouldQueryCollide, and so does the port.
 ;;;;
@@ -31,22 +35,6 @@
 (declaim #.*optimize-default*)
 
 ;;; ------------------------------------------------------------ helpers
-
-;; COORDINATOR: b2OffsetAABB (aabb.h, static inline) is not ported elsewhere
-;; (no aabb.lisp; geometry.lisp holds aabb.c). Private macro here.
-(defmacro %world-query-offset-aabb (box origin)
-  "b2OffsetAABB: the single-float BOX (an aabb form) relative to the world
-position ORIGIN (a v2 form of doubles), lifted to a conservative world float
-box: lower bounds rounded down, upper bounds rounded up. Four values."
-  (let ((lx (gensym "LX")) (ly (gensym "LY")) (ux (gensym "UX")) (uy (gensym "UY"))
-        (ox (gensym "OX")) (oy (gensym "OY")))
-    `(multiple-value-bind (,lx ,ly ,ux ,uy) ,box
-       (multiple-value-bind (,ox ,oy) ,origin
-         (declare (type double-float ,ox ,oy) (type single-float ,lx ,ly ,ux ,uy))
-         (values (round-down-float (+ ,ox (coerce ,lx 'double-float)))
-                 (round-down-float (+ ,oy (coerce ,ly 'double-float)))
-                 (round-up-float (+ ,ox (coerce ,ux 'double-float)))
-                 (round-up-float (+ ,oy (coerce ,uy 'double-float))))))))
 
 (defmacro %world-query-shape-public-id (world shape-id shape)
   "(b2ShapeId){ shapeId + 1, world->worldId, shape->generation }"
@@ -91,7 +79,7 @@ Returns b2TreeStats as two values: node visits and leaf visits."
     (b2-assert (aabb-valid-p aabb))
     ;; Lift to a world float box with outward rounding so the conservative tree
     ;; test never misses
-    (vlet* (((world-box aabb) (%world-query-offset-aabb aabb origin)))
+    (vlet* (((world-box aabb) (offset-aabb aabb origin)))
       (flet ((tree-query-callback (proxy-id user-data)
                ;; TreeQueryCallback
                (declare (ignore proxy-id) (type u64 user-data))
@@ -127,7 +115,7 @@ Returns b2TreeStats as two values: node visits and leaf visits."
       (return-from %world-overlap-shape (values 0 0)))
     (b2-assert (pos-valid-p origin))
     ;; Relative box lifted to world float with outward rounding, conservative for the tree
-    (vlet* (((box aabb) (%world-query-offset-aabb
+    (vlet* (((box aabb) (offset-aabb
                          (with-arithmetic (:f32)
                            (make-aabb (shape-proxy-points proxy) (shape-proxy-count proxy)
                                       (shape-proxy-radius proxy)))
@@ -247,6 +235,8 @@ Returns b2TreeStats as two values: node visits and leaf visits."
           (setf (ray-cast-input-max-fraction input) world-fraction))))
     (values node-visits leaf-visits)))
 
+;; Inline (one caller): a full call would box the hit point's doubles.
+(declaim (inline ray-cast-closest-fcn))
 (defun ray-cast-closest-fcn (result shape-id px py nx ny fraction)
   "b2RayCastClosestFcn (static; RESULT is the context, a RAY-RESULT): record
 the hit and clip the ray to it. Ignores initial overlap (fraction 0)."
@@ -337,7 +327,7 @@ Returns b2TreeStats as two values: node visits and leaf visits."
             (shape-cast-input-can-encroach local-input) nil)
       ;; Create a conservative world space box from the proxy and origin.
       (setf (box-cast-input-box tree-input)
-            (%world-query-offset-aabb
+            (offset-aabb
              (with-arithmetic (:f32)
                (make-aabb (shape-proxy-points proxy) (shape-proxy-count proxy)
                           (shape-proxy-radius proxy)))
@@ -411,7 +401,7 @@ the world is locked)."
         ;; Bound the capsule in origin relative space then lift to a conservative
         ;; world float box
         (setf (box-cast-input-box tree-input)
-              (%world-query-offset-aabb
+              (offset-aabb
                (with-arithmetic (:f32) (make-aabb points 2 (capsule-radius mover)))
                origin)
               (box-cast-input-translation tree-input) translation
@@ -458,7 +448,7 @@ call; copy it (COPY-PLANE-RESULT-INTO) to keep it. Returns NIL."
     (b2-assert (pos-valid-p origin))
     ;; Relative box lifted to world float with outward rounding, conservative for the tree
     (vlet* (((box aabb)
-             (%world-query-offset-aabb
+             (offset-aabb
               (with-arithmetic (:f32)
                 (vlet* (((r v2) (v2 (capsule-radius mover) (capsule-radius mover))))
                   (aabb-from-bounds
@@ -492,6 +482,8 @@ call; copy it (COPY-PLANE-RESULT-INTO) to keep it. Returns NIL."
 
 ;;; ------------------------------------------------------------ explosion
 
+;; Inline (one caller): a full call would box the explosion position's doubles.
+(declaim (inline %world-query-explosion-callback))
 (defun %world-query-explosion-callback (world px py radius falloff impulse-per-length shape-id)
   "ExplosionCallback (static): apply the explosion at world position PX PY to
 the body of SHAPE-ID. Always continues (returns T)."
@@ -569,10 +561,10 @@ over FALLOFF. Changes velocities only; returns NIL."
     (multiple-value-bind (px py) (explosion-def-position explosion-def)
       (declare (type double-float px py))
       (%with-check-input-block
-        (%check-input-return (pos-valid-p (v2 px py)) nil)
-        (%check-input-return (and (valid-float-p radius) (>= radius 0f0)) nil)
-        (%check-input-return (and (valid-float-p falloff) (>= falloff 0f0)) nil)
-        (%check-input-return (valid-float-p impulse-per-length) nil)
+        (check-input %check-input-block (pos-valid-p (v2 px py)) nil)
+        (check-input %check-input-block (and (valid-float-p radius) (>= radius 0f0)) nil)
+        (check-input %check-input-block (and (valid-float-p falloff) (>= falloff 0f0)) nil)
+        (check-input %check-input-block (valid-float-p impulse-per-length) nil)
         (let ((world (get-world-from-id world-id)))
           (b2-assert (not (world-locked world)))
           (when (world-locked world)
@@ -580,12 +572,17 @@ over FALLOFF. Changes velocities only; returns NIL."
           ;; The broad-phase tree is float, so translate a local query box out to
           ;; world with outward rounding.
           (let ((extent (+ radius falloff)))
-            (vlet* (((box aabb) (%world-query-offset-aabb (aabb (- extent) (- extent) extent extent)
+            (vlet* (((box aabb) (offset-aabb (aabb (- extent) (- extent) extent extent)
                                                           (v2 px py))))
               (flet ((explosion-callback (proxy-id user-data)
                        (declare (ignore proxy-id) (type u64 user-data))
-                       (%world-query-explosion-callback world px py radius falloff impulse-per-length
-                                                        (ldb (byte 32 0) user-data))))
+                       ;; The position is read again from the def rather than closed
+                       ;; over: a closure would box the two doubles.
+                       (multiple-value-bind (px py) (explosion-def-position explosion-def)
+                         (declare (type double-float px py))
+                         (%world-query-explosion-callback world px py radius falloff
+                                                          impulse-per-length
+                                                          (ldb (byte 32 0) user-data)))))
                 (declare (dynamic-extent #'explosion-callback))
                 (dynamic-tree-overlap-aabb (broad-phase-tree (world-broad-phase world) +dynamic-body+)
                                            box mask-bits #'explosion-callback)))))))

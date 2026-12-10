@@ -5,7 +5,7 @@
 (in-package #:loom-box2d)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(i32 u8 u16 u32 u64 +null-index+ b2-assert b2-validate
+  (export '(i32 u8 u16 u32 u64 +null-index+ b2-assert b2-validate check-input
             +max-polygon-vertices+ +max-workers+ +max-tasks+ +graph-color-count+
             +max-worlds+ +max-restitution-iterations+
             huge linear-slop max-rotation speculative-distance contact-recycle-distance
@@ -37,6 +37,15 @@
   #+loom-box2d-debug `(assert ,condition)
   #-loom-box2d-debug (declare (ignore condition))
   #-loom-box2d-debug nil)
+
+;;; B2_CHECK_INPUT / B2_CHECK_INPUT_RETURN (core.h): reject invalid input to an
+;;; API function. C returns from the function; the port returns RESULT from
+;;; BLOCK (usually the function's name). The B2_ASSERT fires in debug builds
+;;; only; box2d also logs the condition, the port does not.
+(defmacro check-input (block condition &optional result)
+  `(unless ,condition
+     (b2-assert ,condition)
+     (return-from ,block ,result)))
 
 ;;; constants.h
 (defconstant +max-polygon-vertices+ 8 "B2_MAX_POLYGON_VERTICES")

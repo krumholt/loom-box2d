@@ -9,11 +9,6 @@
 
 (in-package #:loom-box2d/test)
 
-(defparameter *world-query-functions*
-  '(create-world destroy-world create-body create-polygon-shape create-circle-shape
-    create-capsule-shape create-segment-shape create-chain
-    body-get-linear-velocity body-get-angular-velocity body-is-awake))
-
 (defun wq-gold-tree (form)
   "FORM with the golden symbols +inf -inf nan replaced by floats (chain ghosts
 print as +inf)."
@@ -176,58 +171,69 @@ print as +inf)."
     counts))
 
 (deftest world-query-golden
-  (let ((missing (missing-functions *world-query-functions*)))
-    (if missing
-        (format t "~&SKIP world-query-golden: not yet defined: ~{~(~a~)~^ ~}~%" missing)
-        (let ((counts (wq-run-golden)))
-          (dolist (kind '(:overlap-aabb :overlap-shape :cast-ray :cast-ray-closest :cast-shape
-                          :cast-mover :collide-mover :explode))
-            (is (> (gethash kind counts 0) 10)))))))
+  (let ((counts (wq-run-golden)))
+    (dolist (kind '(:overlap-aabb :overlap-shape :cast-ray :cast-ray-closest :cast-shape
+                    :cast-mover :collide-mover :explode))
+      (is (> (gethash kind counts 0) 10)))))
 
 ;;; ------------------------------------------------------------ allocation
 
 (deftest world-query-no-allocation
-  (let ((missing (missing-functions *world-query-functions*)))
-    (if missing
-        (format t "~&SKIP world-query-no-allocation: not yet defined: ~{~(~a~)~^ ~}~%" missing)
-        (let* ((forms (read-golden "world-query"))
-               (scene (find :scene forms :key #'first)))
-          (with-fresh-worlds
-            (let* ((plist (cddr scene))
-                   (world-id (create-world (scene-world-def (getf plist :world-def))))
-                   (filter (default-query-filter))
-                   (proxy (wq-proxy '((0f0 0f0) (1f0 0.5f0) (0f0 1f0)) 0.25f0))
-                   (mover (wq-capsule '(0f0 -0.5f0 0f0 0.5f0 0.6f0)))
-                   (result (make-ray-result))
-                   (def (default-explosion-def))
-                   (count 0)
-                   (overlap (lambda (id) (declare (ignore id)) (incf count) t))
-                   (cast (lambda (id px py nx ny fraction)
-                           (declare (ignore id px py nx ny)) (incf count) fraction))
-                   (plane (lambda (id p) (declare (ignore id p)) (incf count) t)))
-              (dolist (body (getf plist :bodies))
-                (create-scene-body world-id (wq-gold-tree body)))
-              (setf (explosion-def-radius def) 3f0
-                    (explosion-def-falloff def) 1f0
-                    (explosion-def-impulse-per-length def) 1f0)
-              (flet ((run-all ()
-                       (with-ieee-arithmetic ()
-                         (dotimes (i 5)
-                           (world-overlap-aabb world-id (values 0d0 5d0) (values -10f0 -10f0 10f0 10f0)
-                                               filter overlap)
-                           (world-overlap-shape world-id (values 0d0 5d0) proxy filter overlap)
-                           (world-cast-ray world-id (values -15d0 6d0) (values 30f0 1f0) filter cast)
-                           (world-cast-ray-closest world-id (values -15d0 6d0) (values 30f0 1f0) filter result)
-                           (world-cast-shape world-id (values -15d0 6d0) proxy (values 30f0 -2f0) filter cast)
-                           (world-cast-mover world-id (values -15d0 6d0) mover (values 30f0 -2f0) filter)
-                           (world-collide-mover world-id (values 0d0 1d0) mover filter plane)
-                           (world-explode world-id def)))))
-                (run-all)
-                (let ((before (sb-ext:get-bytes-consed)))
-                  (run-all)
-                  (is= 0 (- (sb-ext:get-bytes-consed) before))))
-              (is (> count 0))
-              (destroy-world world-id)))))))
+  ;; Every query of the scene, each run 20000 times with box2d's default query
+  ;; filter (all mask bits set: a bignum, so a full call taking it would cons).
+  ;; Zero bytes, except that a cast callback is called with the hit point as
+  ;; two double-floats, which a full call boxes (2 x 16 bytes per reported hit,
+  ;; counted). Measured over many calls, any other allocation of 16 bytes or
+  ;; more per query exceeds the 64 KB allowed for region granularity.
+  (let* ((forms (read-golden "world-query"))
+         (scene (find :scene forms :key #'first))
+         (n 20000)
+         (slack 65536))
+    (let* ((plist (cddr scene))
+           (world-id (create-world (scene-world-def (getf plist :world-def))))
+           (filter (default-query-filter))
+           (proxy (wq-proxy '((0f0 0f0) (1f0 0.5f0) (0f0 1f0)) 0.25f0))
+           (mover (wq-capsule '(0f0 -0.5f0 0f0 0.5f0 0.6f0)))
+           (result (make-ray-result))
+           (def (default-explosion-def))
+           (count 0)
+           (overlap (lambda (id) (declare (ignore id)) (incf count) t))
+           (cast (lambda (id px py nx ny fraction)
+                   (declare (ignore id px py nx ny)) (incf count) fraction))
+           (plane (lambda (id p) (declare (ignore id p)) (incf count) t)))
+      (declare (type fixnum count))
+      (is (logbitp 63 (query-filter-mask-bits filter)))
+      (dolist (body (getf plist :bodies))
+        (create-scene-body world-id (wq-gold-tree body)))
+      (setf (explosion-def-radius def) 3f0
+            (explosion-def-falloff def) 1f0
+            (explosion-def-impulse-per-length def) 1f0)
+      (with-ieee-arithmetic ()
+        (macrolet ((zero (form)
+                     `(progn
+                        (setf count 0)
+                        (is= (list ',(first form) 0)
+                             (list ',(first form) (measure-consing n (lambda () ,form))))))
+                   (hits-only (form)
+                     ;; COUNT is the number of callback calls: N + 1 runs
+                     `(progn
+                        (setf count 0)
+                        (let ((bytes (measure-consing n (lambda () ,form))))
+                          (is (> count 0))
+                          (unless (<= bytes (+ (* 32 count) slack))
+                            (report-failure ',(first form) "~d bytes consed for ~d hits (allowed ~d)"
+                                            bytes count (+ (* 32 count) slack)))))))
+          (zero (world-overlap-aabb world-id (values 0d0 5d0) (values -10f0 -10f0 10f0 10f0)
+                                    filter overlap))
+          (zero (world-overlap-shape world-id (values 0d0 5d0) proxy filter overlap))
+          (hits-only (world-cast-ray world-id (values -15d0 6d0) (values 30f0 1f0) filter cast))
+          (zero (world-cast-ray-closest world-id (values -15d0 6d0) (values 30f0 1f0) filter result))
+          (hits-only (world-cast-shape world-id (values -15d0 6d0) proxy (values 30f0 -2f0) filter cast))
+          (zero (world-cast-mover world-id (values -15d0 6d0) mover (values 30f0 -2f0) filter))
+          (zero (world-collide-mover world-id (values 0d0 1d0) mover filter plane))
+          (zero (world-explode world-id def))))
+      (is (ray-result-hit result))
+      (destroy-world world-id))))
 
 ;;; ------------------------------------------------------------ box2d's own tests
 
@@ -262,52 +268,49 @@ box on a body at BX BY. Returns a plist."
               :ray-rel (coerce (- (ray-result-point closest) bx) 'single-float))))))
 
 (deftest world-query-box2d-tests
-  (let ((missing (missing-functions *world-query-functions*)))
-    (if missing
-        (format t "~&SKIP world-query-box2d-tests: not yet defined: ~{~(~a~)~^ ~}~%" missing)
-        (with-fresh-worlds
-          ;; test_large_world.c LargeWorldRayCastTest and LargeWorldOriginQueryTest
-          (dolist (base '((0d0 0d0) (1d7 0d0) (1d7 -3d6)))
-            (let ((r (wq-origin-queries (first base) (second base))))
-              (is (= 1 (getf r :overlap-count)))
-              (is (< (getf r :cast-fraction) 1f0))
-              (is (< (abs (+ (getf r :cast-rel) 0.5f0)) 1f-3))
-              (is (< (getf r :mover-fraction) 1f0))
-              (is (>= (getf r :plane-count) 1))
-              (is (< (abs (+ (getf r :ray-rel) 0.5f0)) 1f-4))))
-          ;; test_chain.c MoverOneSidedTest: a chain segment is one-sided for the
-          ;; mover, a plain segment two-sided.
-          (let* ((world-id (create-world (default-world-def)))
-                 (body-id (call 'create-body world-id (default-body-def)))
-                 (chain-segment (make-chain-segment)))
-            ;; Right to left so the collision side faces up
-            (setf (chain-segment-ghost1 chain-segment) (values 5f0 0f0)
-                  (chain-segment-point1 chain-segment) (values 4f0 0f0)
-                  (chain-segment-point2 chain-segment) (values 0f0 0f0)
-                  (chain-segment-ghost2 chain-segment) (values -1f0 0f0)
-                  (chain-segment-chain-id chain-segment) -1)
-            (call 'create-chain-segment-shape body-id (default-shape-def) chain-segment)
-            (flet ((collide-at (y)
-                     (let ((count 0) (ny 0f0))
-                       (world-collide-mover world-id (values 0d0 0d0)
-                                            (wq-capsule (list 1.5f0 y 2.5f0 y 0.3f0))
-                                            (default-query-filter)
-                                            (lambda (id p) (declare (ignore id))
-                                              (incf count)
-                                              (setf ny (nth-value 1 (plane-result-plane p)))
-                                              t))
-                       (values count ny))))
-              (multiple-value-bind (count ny) (collide-at 0.2f0)
-                (is (= count 1))
-                (is (> ny 0.99f0)))
-              (is (= 0 (collide-at -0.2f0)))
-              (let ((plain-def (default-body-def))
-                    (segment (make-segment)))
-                (setf (body-def-position plain-def) (values 0d0 10d0)
-                      (segment-point1 segment) (values 4f0 0f0)
-                      (segment-point2 segment) (values 0f0 0f0))
-                (call 'create-segment-shape (call 'create-body world-id plain-def) (default-shape-def) segment)
-                (multiple-value-bind (count ny) (collide-at 9.8f0)
-                  (is (= count 1))
-                  (is (< ny -0.99f0)))))
-            (destroy-world world-id))))))
+  (with-fresh-worlds
+    ;; test_large_world.c LargeWorldRayCastTest and LargeWorldOriginQueryTest
+    (dolist (base '((0d0 0d0) (1d7 0d0) (1d7 -3d6)))
+      (let ((r (wq-origin-queries (first base) (second base))))
+        (is (= 1 (getf r :overlap-count)))
+        (is (< (getf r :cast-fraction) 1f0))
+        (is (< (abs (+ (getf r :cast-rel) 0.5f0)) 1f-3))
+        (is (< (getf r :mover-fraction) 1f0))
+        (is (>= (getf r :plane-count) 1))
+        (is (< (abs (+ (getf r :ray-rel) 0.5f0)) 1f-4))))
+    ;; test_chain.c MoverOneSidedTest: a chain segment is one-sided for the
+    ;; mover, a plain segment two-sided.
+    (let* ((world-id (create-world (default-world-def)))
+           (body-id (call 'create-body world-id (default-body-def)))
+           (chain-segment (make-chain-segment)))
+      ;; Right to left so the collision side faces up
+      (setf (chain-segment-ghost1 chain-segment) (values 5f0 0f0)
+            (chain-segment-point1 chain-segment) (values 4f0 0f0)
+            (chain-segment-point2 chain-segment) (values 0f0 0f0)
+            (chain-segment-ghost2 chain-segment) (values -1f0 0f0)
+            (chain-segment-chain-id chain-segment) -1)
+      (call 'create-chain-segment-shape body-id (default-shape-def) chain-segment)
+      (flet ((collide-at (y)
+               (let ((count 0) (ny 0f0))
+                 (world-collide-mover world-id (values 0d0 0d0)
+                                      (wq-capsule (list 1.5f0 y 2.5f0 y 0.3f0))
+                                      (default-query-filter)
+                                      (lambda (id p) (declare (ignore id))
+                                        (incf count)
+                                        (setf ny (nth-value 1 (plane-result-plane p)))
+                                        t))
+                 (values count ny))))
+        (multiple-value-bind (count ny) (collide-at 0.2f0)
+          (is (= count 1))
+          (is (> ny 0.99f0)))
+        (is (= 0 (collide-at -0.2f0)))
+        (let ((plain-def (default-body-def))
+              (segment (make-segment)))
+          (setf (body-def-position plain-def) (values 0d0 10d0)
+                (segment-point1 segment) (values 4f0 0f0)
+                (segment-point2 segment) (values 0f0 0f0))
+          (call 'create-segment-shape (call 'create-body world-id plain-def) (default-shape-def) segment)
+          (multiple-value-bind (count ny) (collide-at 9.8f0)
+            (is (= count 1))
+            (is (< ny -0.99f0)))))
+      (destroy-world world-id))))

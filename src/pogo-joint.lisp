@@ -23,14 +23,6 @@
 
 ;;; ------------------------------------------------------------------ helpers
 
-(defmacro %pogo-joint-check-input (block condition &optional result)
-  "B2_CHECK_INPUT: return RESULT from BLOCK when CONDITION is false (after a
-B2_ASSERT, active only in debug builds)."
-  ;; COORDINATOR: B2_CHECK_INPUT has no shared port in core.lisp; this is local.
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block ,result)))
-
 (defmacro %pogo-joint-state (field states index)
   "stateX->FIELD (:V :W :DP :DQ) of body state INDEX of STATES, or of
 b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
@@ -65,7 +57,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun pogo-joint-set-rest-length (joint-id length)
   "b2PogoJoint_SetRestLength"
   (declare (type joint-id joint-id) (type single-float length))
-  (%pogo-joint-check-input pogo-joint-set-rest-length (valid-float-p length))
+  (check-input pogo-joint-set-rest-length (valid-float-p length))
   (setf (pogo-joint-rest-length (%pogo-joint-member joint-id)) length)
   nil)
 
@@ -82,14 +74,14 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun pogo-joint-set-spring-hertz (joint-id hertz)
   "b2PogoJoint_SetSpringHertz"
   (declare (type joint-id joint-id) (type single-float hertz))
-  (%pogo-joint-check-input pogo-joint-set-spring-hertz (valid-float-p hertz))
+  (check-input pogo-joint-set-spring-hertz (valid-float-p hertz))
   (setf (pogo-joint-hertz (%pogo-joint-member joint-id)) hertz)
   nil)
 
 (defun pogo-joint-set-spring-damping-ratio (joint-id damping-ratio)
   "b2PogoJoint_SetSpringDampingRatio"
   (declare (type joint-id joint-id) (type single-float damping-ratio))
-  (%pogo-joint-check-input pogo-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
+  (check-input pogo-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
   (setf (pogo-joint-damping-ratio (%pogo-joint-member joint-id)) damping-ratio)
   nil)
 

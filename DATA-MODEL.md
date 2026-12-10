@@ -113,6 +113,7 @@ There are four kinds. Everything is built on `define-array-type` (see the header
 **(a) Objects in object arrays.** `(define-array-type X-array :element-type X :constructor make-X :copier copy-X-into)`
 - The array owns one object per slot of its capacity.
 - `emplace` returns the reused (stale) object of the next slot. `remove-swap` swaps objects and returns the moved index.
+- An emplaced slot holds stale contents, as `b2Array_Emplace` returns uninitialised memory in C: whatever an earlier element left there. Write every field box2d writes (or reset the object) before reading it; flat arrays (b) and (c) are the same.
 - Used for all cold or pointer-rich data, and for the sims. The reasons are in section 4.
 
 **(b) Flat float records.** One per body: the body state, 8 floats, in `body-state-array`. See 4.3.
@@ -265,6 +266,16 @@ This is box2d's 32-byte struct. `(body-state-array-data states)` is an `f32-arra
   (setf (body-state-values (body-state-array-data (solver-set-body-states awake)) i)
         (identity-body-state)))
 ```
+
+**Getting a body's state.** `(get-body-state world body)` is `b2GetBodyState`. C returns a pointer or NULL; the port returns two values: the index of the body's state in the awake set's flat state array, or NIL when the body is not awake, and that array's data vector. Pass both to the accessors above:
+
+```lisp
+;; C: b2BodyState* state = b2GetBodyState( world, body ); if ( state != NULL ) state->linearVelocity = v;
+(multiple-value-bind (i states) (get-body-state world body)
+  (when i (setf (body-state-linear-velocity states i) (values vx vy))))
+```
+
+The index is only valid until the awake set's states are next pushed or removed.
 
 **Rules.**
 - Flags travel as raw bits. Never do float arithmetic on slot 3.
@@ -482,7 +493,7 @@ Capacity, alignment and clearing:
 - **End events.** `sensor-end-events` / `contact-end-events` are `(simple-vector 2)` of event arrays, selected by `end-event-array-index`.
 - **Callbacks.** The callback contexts are closed over (`pre-solve-fcn`, `custom-filter-fcn`, …).
 - **The world table.** `*worlds*` is `b2_worlds`: a simple-vector of 128 worlds or NIL. A destroyed world stays with `in-use` false, so its generation survives.
-- **Creation.** `(make-world)` builds an empty world with default subobjects. `b2CreateWorld` then fills it from the def and creates the four fixed solver sets (static, disabled, awake, first sleeping) in that order, as in C.
+- **Creation.** `(make-world)` builds an empty world with default subobjects. `b2CreateWorld` then fills it from the def and creates the three fixed solver sets (static, disabled, awake) in that order, as in C. Sleeping sets are created from index 3 (`+first-sleeping-set+`) when islands fall asleep.
 
 ---------------------------------------------------------------------------
 
@@ -524,7 +535,7 @@ These are covered by PORTING.md's do-not-port list, plus a few others:
 - **Unused types:** `b2SensorOverlaps`, which is unused. `b2ShapeExtent` is returned as values by its function, not stored.
 - **Event views:** the struct views `b2SensorEvents` / `b2ContactEvents` / `b2BodyEvents` / `b2JointEvents`.
 - **Not defined here:**
-  - `b2PlaneResult`: it belongs with the mover in collision-types and is not defined here.
+  - `b2PlaneResult`: it belongs with the mover and is defined in `src/mover.lisp` (`plane-result`).
   - Profile types: they do not exist in `counters`.
 
 ---------------------------------------------------------------------------

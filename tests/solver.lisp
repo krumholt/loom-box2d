@@ -320,7 +320,5 @@ records of (CAR GOLDEN), which are consumed."
                    (loom-box2d::bullet-body-task 0 (step-context-bullet-body-count ctx) 0 ctx)
                    (end-bullets world ctx))))
           (dotimes (i 3) (body-step))
-          (let ((before (sb-ext:get-bytes-consed)))
-            (body-step)
-            (is (= 0 (- (sb-ext:get-bytes-consed) before)))))
+          (is-non-consing (:iterations 4096 :name body-step) (body-step)))
         (destroy-world wid)))))

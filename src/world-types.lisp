@@ -477,6 +477,9 @@ body, else -1."
   (declare (type i32 encoded))
   (if (>= encoded 0) +null-index+ encoded))
 
+;; Inline: a full call would box the two doubles of BASE (per fast body and
+;; per continuous candidate in the step).
+(declaim (inline make-relative-sweep))
 (defun make-relative-sweep (body-sim base-x base-y sweep)
   "b2MakeRelativeSweep: fill SWEEP (the last argument, returned) from BODY-SIM
 relative to the world position BASE (double)."
@@ -1500,3 +1503,40 @@ buffers, selected by END-EVENT-ARRAY-INDEX."
 before its first creation. A destroyed world stays here with IN-USE false so its
 GENERATION survives, as in box2d.")
 (declaim (type (simple-vector #.+max-worlds+) *worlds*))
+
+;;; ------------------------------------------------------------ body.h inlines
+;;; Owned by body.lisp (which exports them) but defined here, before their
+;;; first callers (sensor.lisp, shape.lisp), so that they are inlined
+;;; everywhere: GET-BODY-TRANSFORM-QUICK returns double-floats, which a full
+;;; call would box.
+
+(declaim (inline %body-solver-set %body-ref))
+(defun %body-solver-set (world set-index)
+  (declare (type world world) (type i32 set-index))
+  (solver-set-array-ref (world-solver-sets world) set-index))
+(defun %body-ref (world body-id)
+  (declare (type world world) (type i32 body-id))
+  (body-array-ref (world-bodies world) body-id))
+
+(declaim (inline get-body-sim))
+(defun get-body-sim (world body)
+  "b2GetBodySim: the body sim of BODY in its solver set."
+  (declare (type world world) (type body body))
+  (body-sim-array-ref (solver-set-body-sims (%body-solver-set world (body-set-index body)))
+                      (body-local-index body)))
+
+(declaim (inline get-body-state))
+(defun get-body-state (world body)
+  "b2GetBodyState: for an awake BODY, the index of its state in the awake set's
+flat state array, else NIL; second value: that array's data vector (the
+STATES argument of BODY-STATE-LINEAR-VELOCITY etc.)."
+  (declare (type world world) (type body body))
+  (let ((states (body-state-array-data (solver-set-body-states (%body-solver-set world +awake-set+)))))
+    (values (if (= (body-set-index body) +awake-set+) (body-local-index body) nil)
+            states)))
+
+(declaim (inline get-body-transform-quick))
+(defun get-body-transform-quick (world body)
+  "b2GetBodyTransformQuick: the world transform of BODY (px py double, c s)."
+  (declare (type world world) (type body body))
+  (body-sim-transform (get-body-sim world body)))

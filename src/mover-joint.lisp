@@ -26,14 +26,6 @@
 
 ;;; ------------------------------------------------------------------ helpers
 
-(defmacro %mover-joint-check-input (block condition &optional result)
-  "B2_CHECK_INPUT: return RESULT from BLOCK when CONDITION is false (after a
-B2_ASSERT, active only in debug builds)."
-  ;; COORDINATOR: B2_CHECK_INPUT has no shared port in core.lisp; this is local.
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block ,result)))
-
 (defmacro %mover-joint-linear-velocity (states index)
   "stateX->linearVelocity of body state INDEX of STATES, or of
 b2_identityBodyState (zero) for +NULL-INDEX+."
@@ -59,7 +51,7 @@ b2_identityBodyState (zero) for +NULL-INDEX+."
 (defvfun mover-joint-set-linear-velocity (joint-id (velocity v2 single-float))
   "b2MoverJoint_SetLinearVelocity"
   (declare (type joint-id joint-id))
-  (%mover-joint-check-input %mover-joint-set-linear-velocity (v2-valid-p velocity))
+  (check-input %mover-joint-set-linear-velocity (v2-valid-p velocity))
   (setf (mover-joint-linear-velocity (%mover-joint-member joint-id)) velocity)
   nil)
 
@@ -71,7 +63,7 @@ b2_identityBodyState (zero) for +NULL-INDEX+."
 (defvfun mover-joint-set-max-velocity-force (joint-id (max-force v2 single-float))
   "b2MoverJoint_SetMaxVelocityForce: the per-axis force limits."
   (declare (type joint-id joint-id))
-  (%mover-joint-check-input %mover-joint-set-max-velocity-force (v2-valid-p max-force))
+  (check-input %mover-joint-set-max-velocity-force (v2-valid-p max-force))
   (setf (mover-joint-max-velocity-force (%mover-joint-member joint-id)) max-force)
   nil)
 

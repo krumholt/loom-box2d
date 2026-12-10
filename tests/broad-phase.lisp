@@ -131,7 +131,5 @@ filtering replaced by accept-all and compare with a golden (pairs ...) form."
              (stage-self-pairs world)
              (loom-box2d::%end-pairs-sort world)))
       (dotimes (i 4) (cycle))
-      (let ((before (sb-ext:get-bytes-consed)))
-        (cycle)
-        (is= 0 (- (sb-ext:get-bytes-consed) before)))
+      (is-non-consing (:iterations 4096 :name cycle) (cycle))
       (is (> (length (bp-pair-keys world)) 100)))))

@@ -415,6 +415,10 @@ radius plus a quarter of its inner radius."
               (setf inner-radius (min-float inner-radius offset))))
           (f+ (polygon-radius polygon) (f* 0.25f0 inner-radius))))))
 
+;; MAYBE-INLINE: COLLIDE-TASK declares it INLINE, since a full call boxes the
+;; four doubles of the two transforms (per contact per step).
+(declaim (sb-ext:maybe-inline %update-contact))
+
 (defvfun update-contact (world contact-sim shape-a (transform-a xf) (center-offset-a v2 single-float)
                                shape-b (transform-b xf) (center-offset-b v2 single-float))
   "b2UpdateContact: update the manifold of CONTACT-SIM in place from the world

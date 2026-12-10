@@ -238,20 +238,6 @@ rotation deltas of the awake bodies of BLOCK."
   (setf (toi-input-max-fraction dst) (toi-input-max-fraction src))
   dst)
 
-(defmacro %solver-offset-aabb (box ox oy)
-  "b2OffsetAABB (aabb.h): BOX (single, relative to the origin) lifted to the
-world by the double origin OX OY, rounded outward. COORDINATOR: aabb.h has no
-Lisp file; this belongs with the other aabb helpers."
-  (let ((lx (gensym)) (ly (gensym)) (ux (gensym)) (uy (gensym)) (x (gensym)) (y (gensym)))
-    `(let ((,x ,ox) (,y ,oy))
-       (declare (type double-float ,x ,y))
-       (multiple-value-bind (,lx ,ly ,ux ,uy) ,box
-         (declare (type single-float ,lx ,ly ,ux ,uy))
-         (values (round-down-float (+ ,x (coerce ,lx 'double-float)))
-                 (round-down-float (+ ,y (coerce ,ly 'double-float)))
-                 (round-up-float (+ ,x (coerce ,ux 'double-float)))
-                 (round-up-float (+ ,y (coerce ,uy 'double-float))))))))
-
 (defun continuous-query-callback (proxy-id user-data context)
   "b2ContinuousQueryCallback: the time of impact of the fast shape of the
 %CONTINUOUS-CONTEXT CONTEXT against the shape USER-DATA. Always continues."
@@ -465,7 +451,9 @@ BODY-SIM-INDEX against static shapes (and, for a bullet, kinematic and
 dynamic shapes): advance it to the time of impact, update its shape AABBs
 and collect its sensor hits in TASK-CONTEXT."
   (declare (type world world) (type fixnum body-sim-index) (type task-context task-context)
-           (type single-float dt) #.*optimize-hot*)
+           (type single-float dt) #.*optimize-hot*
+           ;; a full call would box the doubles of the transforms
+           (inline %compute-fat-shape-aabb %compute-shape-aabb))
   (let* ((awake-set (solver-set-array-ref (world-solver-sets world) +awake-set+))
          (fast-body-sim (body-sim-array-ref (solver-set-body-sims awake-set) body-sim-index))
          (context (%solver-scratch-continuous (%solver-scratch world)))
@@ -510,8 +498,8 @@ and collect its sensor hits in TASK-CONTEXT."
               (vlet* (((box1 aabb) (shape-aabb fast-shape))
                       ;; xf2 is in the base frame, compute the tight box near the
                       ;; origin then lift to world
-                      ((box2 aabb) (%solver-offset-aabb (compute-shape-aabb fast-shape (xf-to-world xf2))
-                                                        base.x base.y)))
+                      ((box2 aabb) (offset-aabb (compute-shape-aabb fast-shape (xf-to-world xf2))
+                                                 (values base.x base.y))))
                 ;; Store this to avoid double computation in the case there is no impact event
                 (setf (shape-aabb fast-shape) box2)
                 ;; No continuous collision for sensors (but still need the updated bounds)
@@ -611,7 +599,9 @@ the deltas to the transforms, write the move events, accumulate sleep time,
 mark sleepy islands, run continuous collision or queue bullets for fast
 bodies, and update the shape AABBs (enlarging the broad-phase proxies)."
   (declare (type fixnum start-index end-index) (type i32 worker-index)
-           (type step-context step-context) #.*optimize-hot*)
+           (type step-context step-context) #.*optimize-hot*
+           ;; a full call would box the doubles of the transforms
+           (inline %compute-fat-shape-aabb))
   (let* ((world (the world (step-context-world step-context)))
          (bodies (world-bodies world))
          (shapes (world-shapes world))

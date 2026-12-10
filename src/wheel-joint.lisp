@@ -34,12 +34,6 @@
 ;;; ======================================================================
 ;;; Local helpers
 
-(defmacro %wheel-check-input (block condition)
-  "B2_CHECK_INPUT: return NIL from BLOCK if CONDITION is false (after a B2_ASSERT)."
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block nil)))
-
 (defmacro %wheel (joint-id)
   "b2GetJointSimCheckType(jointId, b2_wheelJoint)->wheelJoint"
   `(joint-sim-wheel-joint (get-joint-sim-check-type ,joint-id :wheel)))
@@ -73,7 +67,7 @@ the slot accessor)"
 
 (defun wheel-joint-set-spring-hertz (joint-id hertz)
   "b2WheelJoint_SetSpringHertz"
-  (%wheel-check-input wheel-joint-set-spring-hertz (valid-float-p hertz))
+  (check-input wheel-joint-set-spring-hertz (valid-float-p hertz))
   (setf (wheel-joint-hertz (%wheel joint-id)) hertz)
   nil)
 
@@ -83,7 +77,7 @@ the slot accessor)"
 
 (defun wheel-joint-set-spring-damping-ratio (joint-id damping-ratio)
   "b2WheelJoint_SetSpringDampingRatio"
-  (%wheel-check-input wheel-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
+  (check-input wheel-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
   (setf (wheel-joint-damping-ratio (%wheel joint-id)) damping-ratio)
   nil)
 
@@ -115,8 +109,8 @@ slot accessor)"
 
 (defun wheel-joint-set-limits (joint-id lower upper)
   "b2WheelJoint_SetLimits: the limits are stored ordered."
-  (%wheel-check-input wheel-joint-set-limits (valid-float-p lower))
-  (%wheel-check-input wheel-joint-set-limits (valid-float-p upper))
+  (check-input wheel-joint-set-limits (valid-float-p lower))
+  (check-input wheel-joint-set-limits (valid-float-p upper))
   (b2-assert (<= lower upper))
   (let ((joint (%wheel joint-id)))
     (declare (type single-float lower upper))
@@ -139,7 +133,7 @@ slot accessor)"
 
 (defun wheel-joint-set-target-motor-speed (joint-id motor-speed)
   "b2WheelJoint_SetTargetMotorSpeed"
-  (%wheel-check-input wheel-joint-set-target-motor-speed (valid-float-p motor-speed))
+  (check-input wheel-joint-set-target-motor-speed (valid-float-p motor-speed))
   (setf (wheel-joint-motor-speed (%wheel joint-id)) motor-speed)
   nil)
 
@@ -155,7 +149,7 @@ slot accessor)"
 
 (defun wheel-joint-set-max-motor-torque (joint-id torque)
   "b2WheelJoint_SetMaxMotorTorque"
-  (%wheel-check-input wheel-joint-set-max-motor-torque (valid-float-p torque))
+  (check-input wheel-joint-set-max-motor-torque (valid-float-p torque))
   (setf (wheel-joint-max-motor-torque (%wheel joint-id)) torque)
   nil)
 

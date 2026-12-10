@@ -25,14 +25,6 @@
 
 ;;; ------------------------------------------------------------------ helpers
 
-(defmacro %weld-joint-check-input (block condition &optional result)
-  "B2_CHECK_INPUT: return RESULT from BLOCK when CONDITION is false (after a
-B2_ASSERT, active only in debug builds)."
-  ;; COORDINATOR: B2_CHECK_INPUT has no shared port in core.lisp; this is local.
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block ,result)))
-
 (defmacro %weld-joint-state (field states index)
   "stateX->FIELD (:V :W :DP :DQ) of body state INDEX of STATES, or of
 b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
@@ -60,7 +52,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun weld-joint-set-linear-hertz (joint-id hertz)
   "b2WeldJoint_SetLinearHertz"
   (declare (type joint-id joint-id) (type single-float hertz))
-  (%weld-joint-check-input weld-joint-set-linear-hertz (valid-float-p hertz))
+  (check-input weld-joint-set-linear-hertz (valid-float-p hertz))
   (b2-assert (and (valid-float-p hertz) (>= hertz 0f0)))
   (setf (weld-joint-linear-hertz (joint-sim-weld-joint (get-joint-sim-check-type joint-id :weld))) hertz)
   nil)
@@ -73,7 +65,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun weld-joint-set-linear-damping-ratio (joint-id damping-ratio)
   "b2WeldJoint_SetLinearDampingRatio"
   (declare (type joint-id joint-id) (type single-float damping-ratio))
-  (%weld-joint-check-input weld-joint-set-linear-damping-ratio (valid-float-p damping-ratio))
+  (check-input weld-joint-set-linear-damping-ratio (valid-float-p damping-ratio))
   (b2-assert (and (valid-float-p damping-ratio) (>= damping-ratio 0f0)))
   (setf (weld-joint-linear-damping-ratio (joint-sim-weld-joint (get-joint-sim-check-type joint-id :weld)))
         damping-ratio)
@@ -87,7 +79,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun weld-joint-set-angular-hertz (joint-id hertz)
   "b2WeldJoint_SetAngularHertz"
   (declare (type joint-id joint-id) (type single-float hertz))
-  (%weld-joint-check-input weld-joint-set-angular-hertz (valid-float-p hertz))
+  (check-input weld-joint-set-angular-hertz (valid-float-p hertz))
   (b2-assert (and (valid-float-p hertz) (>= hertz 0f0)))
   (setf (weld-joint-angular-hertz (joint-sim-weld-joint (get-joint-sim-check-type joint-id :weld))) hertz)
   nil)
@@ -100,7 +92,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun weld-joint-set-angular-damping-ratio (joint-id damping-ratio)
   "b2WeldJoint_SetAngularDampingRatio"
   (declare (type joint-id joint-id) (type single-float damping-ratio))
-  (%weld-joint-check-input weld-joint-set-angular-damping-ratio (valid-float-p damping-ratio))
+  (check-input weld-joint-set-angular-damping-ratio (valid-float-p damping-ratio))
   (b2-assert (and (valid-float-p damping-ratio) (>= damping-ratio 0f0)))
   (setf (weld-joint-angular-damping-ratio (joint-sim-weld-joint (get-joint-sim-check-type joint-id :weld)))
         damping-ratio)

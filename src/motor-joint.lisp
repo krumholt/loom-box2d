@@ -32,14 +32,6 @@
 
 ;;; ------------------------------------------------------------------ helpers
 
-(defmacro %motor-joint-check-input (block condition &optional result)
-  "B2_CHECK_INPUT: return RESULT from BLOCK when CONDITION is false (after a
-B2_ASSERT, active only in debug builds)."
-  ;; COORDINATOR: B2_CHECK_INPUT has no shared port in core.lisp; this is local.
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block ,result)))
-
 (defmacro %motor-joint-state (field states index)
   "stateX->FIELD (:V :W :DP :DQ) of body state INDEX of STATES, or of
 b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
@@ -70,7 +62,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defvfun motor-joint-set-linear-velocity (joint-id (velocity v2 single-float))
   "b2MotorJoint_SetLinearVelocity"
   (declare (type joint-id joint-id))
-  (%motor-joint-check-input %motor-joint-set-linear-velocity (v2-valid-p velocity))
+  (check-input %motor-joint-set-linear-velocity (v2-valid-p velocity))
   (setf (motor-joint-linear-velocity (%motor-joint-member joint-id)) velocity)
   nil)
 
@@ -82,7 +74,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-angular-velocity (joint-id velocity)
   "b2MotorJoint_SetAngularVelocity"
   (declare (type joint-id joint-id) (type single-float velocity))
-  (%motor-joint-check-input motor-joint-set-angular-velocity (valid-float-p velocity))
+  (check-input motor-joint-set-angular-velocity (valid-float-p velocity))
   (setf (motor-joint-angular-velocity (%motor-joint-member joint-id)) velocity)
   nil)
 
@@ -94,7 +86,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-max-velocity-torque (joint-id max-torque)
   "b2MotorJoint_SetMaxVelocityTorque"
   (declare (type joint-id joint-id) (type single-float max-torque))
-  (%motor-joint-check-input motor-joint-set-max-velocity-torque (valid-float-p max-torque))
+  (check-input motor-joint-set-max-velocity-torque (valid-float-p max-torque))
   (setf (motor-joint-max-velocity-torque (%motor-joint-member joint-id)) max-torque)
   nil)
 
@@ -106,7 +98,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-max-velocity-force (joint-id max-force)
   "b2MotorJoint_SetMaxVelocityForce"
   (declare (type joint-id joint-id) (type single-float max-force))
-  (%motor-joint-check-input motor-joint-set-max-velocity-force (valid-float-p max-force))
+  (check-input motor-joint-set-max-velocity-force (valid-float-p max-force))
   (setf (motor-joint-max-velocity-force (%motor-joint-member joint-id)) max-force)
   nil)
 
@@ -118,7 +110,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-linear-hertz (joint-id hertz)
   "b2MotorJoint_SetLinearHertz"
   (declare (type joint-id joint-id) (type single-float hertz))
-  (%motor-joint-check-input motor-joint-set-linear-hertz (valid-float-p hertz))
+  (check-input motor-joint-set-linear-hertz (valid-float-p hertz))
   (setf (motor-joint-linear-hertz (%motor-joint-member joint-id)) hertz)
   nil)
 
@@ -130,7 +122,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-linear-damping-ratio (joint-id damping)
   "b2MotorJoint_SetLinearDampingRatio"
   (declare (type joint-id joint-id) (type single-float damping))
-  (%motor-joint-check-input motor-joint-set-linear-damping-ratio (valid-float-p damping))
+  (check-input motor-joint-set-linear-damping-ratio (valid-float-p damping))
   (setf (motor-joint-linear-damping-ratio (%motor-joint-member joint-id)) damping)
   nil)
 
@@ -142,7 +134,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-angular-hertz (joint-id hertz)
   "b2MotorJoint_SetAngularHertz"
   (declare (type joint-id joint-id) (type single-float hertz))
-  (%motor-joint-check-input motor-joint-set-angular-hertz (valid-float-p hertz))
+  (check-input motor-joint-set-angular-hertz (valid-float-p hertz))
   (setf (motor-joint-angular-hertz (%motor-joint-member joint-id)) hertz)
   nil)
 
@@ -154,7 +146,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-angular-damping-ratio (joint-id damping)
   "b2MotorJoint_SetAngularDampingRatio"
   (declare (type joint-id joint-id) (type single-float damping))
-  (%motor-joint-check-input motor-joint-set-angular-damping-ratio (valid-float-p damping))
+  (check-input motor-joint-set-angular-damping-ratio (valid-float-p damping))
   (setf (motor-joint-angular-damping-ratio (%motor-joint-member joint-id)) damping)
   nil)
 
@@ -166,7 +158,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-max-spring-force (joint-id max-force)
   "b2MotorJoint_SetMaxSpringForce: clamped to be non-negative."
   (declare (type joint-id joint-id) (type single-float max-force))
-  (%motor-joint-check-input motor-joint-set-max-spring-force (valid-float-p max-force))
+  (check-input motor-joint-set-max-spring-force (valid-float-p max-force))
   (setf (motor-joint-max-spring-force (%motor-joint-member joint-id)) (max-float 0f0 max-force))
   nil)
 
@@ -178,7 +170,7 @@ b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
 (defun motor-joint-set-max-spring-torque (joint-id max-torque)
   "b2MotorJoint_SetMaxSpringTorque: clamped to be non-negative."
   (declare (type joint-id joint-id) (type single-float max-torque))
-  (%motor-joint-check-input motor-joint-set-max-spring-torque (valid-float-p max-torque))
+  (check-input motor-joint-set-max-spring-torque (valid-float-p max-torque))
   (setf (motor-joint-max-spring-torque (%motor-joint-member joint-id)) (max-float 0f0 max-torque))
   nil)
 

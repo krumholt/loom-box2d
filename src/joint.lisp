@@ -60,13 +60,6 @@
 ;;; ======================================================================
 ;;; Local helpers
 
-(defmacro %joint-check-input (block condition &optional result)
-  "B2_CHECK_INPUT / B2_CHECK_INPUT_RETURN: return RESULT from BLOCK if
-CONDITION is false (after a B2_ASSERT, active only in debug builds)."
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block ,result)))
-
 (defmacro %joint-validate (form)
   "A call of a B2_ENABLE_VALIDATION validator: compiled only with :LOOM-BOX2D-DEBUG."
   #+loom-box2d-debug form
@@ -332,11 +325,11 @@ new joint id."
        (declare (type world-id ,world-id) (type ,def-type ,def-var))
        ;; B2_CHECK_DEF
        (b2-assert (= (,(intern (format nil "~a-INTERNAL-VALUE" def-type)) ,def-var) +secret-cookie+))
-       (%joint-check-input ,name (%is-valid-joint-def ,def-var) +null-joint-id+)
+       (check-input ,name (%is-valid-joint-def ,def-var) +null-joint-id+)
        ,@(loop for c in checks
                collect (if (and (consp c) (eq (first c) :assert))
                            `(b2-assert ,(second c))
-                           `(%joint-check-input ,name ,c +null-joint-id+)))
+                           `(check-input ,name ,c +null-joint-id+)))
        (let ((,world-var (get-world-from-id ,world-id)))
          (declare (type world ,world-var))
          (b2-assert (not (world-locked ,world-var)))
@@ -657,7 +650,7 @@ wake both bodies."
 (defvfun joint-set-local-frame-a (joint-id (local-frame xf single-float))
   "b2Joint_SetLocalFrameA"
   (declare (type joint-id joint-id))
-  (%joint-check-input %joint-set-local-frame-a (xf-valid-p local-frame))
+  (check-input %joint-set-local-frame-a (xf-valid-p local-frame))
   (%with-joint-sim (world joint joint-sim) joint-id
     (setf (joint-sim-local-frame-a joint-sim) local-frame))
   nil)
@@ -671,7 +664,7 @@ wake both bodies."
 (defvfun joint-set-local-frame-b (joint-id (local-frame xf single-float))
   "b2Joint_SetLocalFrameB"
   (declare (type joint-id joint-id))
-  (%joint-check-input %joint-set-local-frame-b (xf-valid-p local-frame))
+  (check-input %joint-set-local-frame-b (xf-valid-p local-frame))
   (%with-joint-sim (world joint joint-sim) joint-id
     (setf (joint-sim-local-frame-b joint-sim) local-frame))
   nil)
@@ -966,8 +959,8 @@ relative to anchor A so it stays in single precision far from the origin."
 (defun joint-set-constraint-tuning (joint-id hertz damping-ratio)
   "b2Joint_SetConstraintTuning"
   (declare (type joint-id joint-id))
-  (%joint-check-input joint-set-constraint-tuning (and (valid-float-p hertz) (>= hertz 0f0)))
-  (%joint-check-input joint-set-constraint-tuning
+  (check-input joint-set-constraint-tuning (and (valid-float-p hertz) (>= hertz 0f0)))
+  (check-input joint-set-constraint-tuning
                       (and (valid-float-p damping-ratio) (>= damping-ratio 0f0)))
   (%with-joint-sim (world joint base) joint-id
     (setf (joint-sim-constraint-hertz base) hertz
@@ -983,7 +976,7 @@ relative to anchor A so it stays in single precision far from the origin."
 (defun joint-set-force-threshold (joint-id threshold)
   "b2Joint_SetForceThreshold"
   (declare (type joint-id joint-id))
-  (%joint-check-input joint-set-force-threshold (and (valid-float-p threshold) (>= threshold 0f0)))
+  (check-input joint-set-force-threshold (and (valid-float-p threshold) (>= threshold 0f0)))
   (%with-joint-sim (world joint base) joint-id
     (setf (joint-sim-force-threshold base) threshold))
   nil)
@@ -997,7 +990,7 @@ relative to anchor A so it stays in single precision far from the origin."
 (defun joint-set-torque-threshold (joint-id threshold)
   "b2Joint_SetTorqueThreshold"
   (declare (type joint-id joint-id))
-  (%joint-check-input joint-set-torque-threshold (and (valid-float-p threshold) (>= threshold 0f0)))
+  (check-input joint-set-torque-threshold (and (valid-float-p threshold) (>= threshold 0f0)))
   (%with-joint-sim (world joint base) joint-id
     (setf (joint-sim-torque-threshold base) threshold))
   nil)

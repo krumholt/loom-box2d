@@ -363,6 +363,11 @@ may be POLYGON itself)."
   "(double)A + (double)B"
   `(+ (coerce ,a 'double-float) (coerce ,b 'double-float)))
 
+;; MAYBE-INLINE: the per-step callers (via COMPUTE-FAT-SHAPE-AABB) declare them
+;; INLINE, since a full call boxes the two doubles of XF.
+(declaim (sb-ext:maybe-inline %compute-circle-fat-aabb %compute-capsule-fat-aabb
+                              %compute-polygon-fat-aabb %compute-segment-fat-aabb))
+
 (defvfun compute-circle-fat-aabb (circle (xf xf) extra)
   "b2ComputeCircleFatAABB (static in geometry.c): the bounds of CIRCLE under
 world transform XF grown by EXTRA, as an AABB (four values). b2ComputeFatShapeAABB
@@ -832,6 +837,23 @@ x y, plane offset, point x y, hit. Uses SHAPE-DISTANCE."
     (setf (v2-aref pts 0) (segment-point1 segment)
           (v2-aref pts 1) (segment-point2 segment))
     (collide-mover pts 2 0f0 mover (capsule-radius mover))))
+
+;;; ---------------------------------------------------------------- aabb.h
+
+(defmacro offset-aabb (box origin)
+  "b2OffsetAABB: the single-float BOX (a form of four values, relative to
+ORIGIN) lifted to the world by ORIGIN (a form of two doubles), rounded
+outward: lower bounds down, upper bounds up. Four values; BOX is evaluated
+first."
+  (let ((lx (gensym "LX")) (ly (gensym "LY")) (ux (gensym "UX")) (uy (gensym "UY"))
+        (ox (gensym "OX")) (oy (gensym "OY")))
+    `(multiple-value-bind (,lx ,ly ,ux ,uy) ,box
+       (multiple-value-bind (,ox ,oy) ,origin
+         (declare (type double-float ,ox ,oy) (type single-float ,lx ,ly ,ux ,uy))
+         (values (round-down-float (+ ,ox (coerce ,lx 'double-float)))
+                 (round-down-float (+ ,oy (coerce ,ly 'double-float)))
+                 (round-up-float (+ ,ox (coerce ,ux 'double-float)))
+                 (round-up-float (+ ,oy (coerce ,uy 'double-float))))))))
 
 ;;; ---------------------------------------------------------------- aabb.c
 

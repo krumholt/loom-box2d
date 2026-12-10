@@ -796,12 +796,57 @@ NaN anywhere is no overlap)."
      (declare (dynamic-extent ,stack) (type (integer 0 #.(* 6 +tree-stack-size+)) ,count))
      ,@body))
 
+;;; Mask bits. A u64 mask with its high bit set (box2d's default mask is all
+;;; ones) is a bignum in Lisp, so passing it through a full call would allocate
+;;; on every query when the caller read it from a raw u64 slot (a query filter, a
+;;; shape filter). The filtered queries are therefore compiled as %NAME-SPLIT
+;;; functions that take the mask as two 32-bit halves (fixnums); NAME stays a
+;;; function (or DEFVFUN) with box2d's parameters, and a compiler macro turns
+;;; each compiled call of it into a call of the split function, with the
+;;; arguments still evaluated left to right.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun %split-mask-name (name)
+    (intern (format nil "%~a-SPLIT" name) (symbol-package name)))
+
+  (defun %mask-splitting-form (split-name before mask after)
+    "(SPLIT-NAME BEFORE... mask-low mask-high AFTER), all argument forms
+evaluated once, left to right, MASK as a u64."
+    (let ((vars (loop repeat (length before) collect (gensym "ARG")))
+          (m (gensym "MASK")) (a (gensym "ARG")))
+      `(let (,@(mapcar #'list vars before) (,m ,mask) (,a ,after))
+         (declare (type u64 ,m))
+         (,split-name ,@vars (ldb (byte 32 0) ,m) (ldb (byte 32 32) ,m) ,a)))))
+
+(defmacro %define-mask-splitting-call (name split-name (&rest before) after)
+  "A compiler macro on NAME, a function of (BEFORE... mask-bits AFTER), that
+calls SPLIT-NAME with the mask as low and high 32 bits."
+  `(define-compiler-macro ,name (,@before mask-bits ,after)
+     (%mask-splitting-form ',split-name (list ,@before) mask-bits ,after)))
+
 (defmacro %define-overlap (name doc filter)
-  `(defvfun ,name (tree (box aabb single-float) ,@(when filter '(mask-bits)) callback)
-     ,doc
-     (declare (type dynamic-tree tree) ,@(when filter '((type u64 mask-bits)))
-              #.*optimize-hot*)
-     (let ((callback (locally (declare (optimize (safety 1))) (the function callback)))
+  (let ((function-name (if filter (%split-mask-name name) name)))
+    `(progn
+       (defvfun ,function-name (tree (box aabb single-float) ,@(when filter '(mask-lo mask-hi)) callback)
+         ,doc
+         (declare (type dynamic-tree tree)
+                  ,@(when filter '((type (unsigned-byte 32) mask-lo mask-hi)))
+                  #.*optimize-hot*)
+         (let (,@(when filter '((mask-bits (logior mask-lo (ash mask-hi 32))))))
+           ,@(when filter '((declare (type u64 mask-bits))))
+           (%overlap-body ,filter)))
+       ,@(when filter
+           (let ((split (intern (format nil "%~a" function-name) (symbol-package name)))
+                 (plain (intern (format nil "%~a" name) (symbol-package name))))
+             `((defvfun ,name (tree (box aabb single-float) mask-bits callback)
+                 ,doc
+                 (declare (type u64 mask-bits))
+                 (,function-name tree box (ldb (byte 32 0) mask-bits) (ldb (byte 32 32) mask-bits)
+                                 callback))
+               (%define-mask-splitting-call ,plain ,split (tree lx ly ux uy) callback)))))))
+
+(defmacro %overlap-body (filter)
+  `(let ((callback (locally (declare (optimize (safety 1))) (the function callback)))
            (node-visits 0) (leaf-visits 0))
        (declare (type (integer 0 #.(ash 1 31)) node-visits leaf-visits))
        (block query
@@ -833,7 +878,7 @@ NaN anywhere is no overlap)."
                                          (when (< count (- +tree-stack-size+ 1))
                                            (setf (aref stack count) (flag-index flags))
                                            (incf count)))))))))))
-       (values node-visits leaf-visits))))
+       (values node-visits leaf-visits)))
 
 (%define-overlap dynamic-tree-overlap-aabb
   "b2DynamicTree_OverlapAABB: call CALLBACK with (proxy-id user-data) for every
@@ -859,10 +904,11 @@ structure, as in box2d."
                                 box (aabb-from-bounds
                                      (v2-min (aabb-lower origin-box) (v2+ (aabb-lower origin-box) tv))
                                      (v2-max (aabb-upper origin-box) (v2+ (aabb-upper origin-box) tv)))))))
-    `(defun ,name (tree input mask-bits callback)
+    `(progn
+       (defun ,(%split-mask-name name) (tree input mask-lo mask-hi callback)
        ,doc
        (declare (type dynamic-tree tree) (type ,(if ray 'ray-cast-input 'box-cast-input) input)
-                (type u64 mask-bits) #.*optimize-hot*)
+                (type (unsigned-byte 32) mask-lo mask-hi) #.*optimize-hot*)
        (let ((callback (locally (declare (optimize (safety 1))) (the function callback)))
              (node-visits 0) (leaf-visits 0))
          (declare (type (integer 0 #.(ash 1 31)) node-visits leaf-visits))
@@ -897,8 +943,9 @@ structure, as in box2d."
                (let ((a (tree-aabbs tree)) (f (tree-flags tree))
                      (user-data (tree-proxy-user-data tree))
                      (category-bits (tree-proxy-category-bits tree))
+                     (mask-bits (logior mask-lo (ash mask-hi 32)))
                      (sub-input ,(if ray '(make-ray-cast-input) '(make-box-cast-input))))
-                 (declare (dynamic-extent sub-input))
+                 (declare (dynamic-extent sub-input) (type u64 mask-bits))
                  ,@(if ray
                        '((setf (ray-cast-input-origin sub-input) (ray-cast-input-origin input)
                                (ray-cast-input-translation sub-input) (ray-cast-input-translation input)
@@ -963,7 +1010,13 @@ structure, as in box2d."
                                              (when (< count (- +tree-stack-size+ 1))
                                                (setf (aref stack count) (flag-index (aref f node)))
                                                (incf count))))))))))))
-         (values node-visits leaf-visits)))))
+         (values node-visits leaf-visits)))
+       (defun ,name (tree input mask-bits callback)
+         ,doc
+         (declare (type u64 mask-bits))
+         (,(%split-mask-name name) tree input (ldb (byte 32 0) mask-bits) (ldb (byte 32 32) mask-bits)
+          callback))
+       (%define-mask-splitting-call ,name ,(%split-mask-name name) (tree input) callback))))
 
 (%define-cast dynamic-tree-cast-ray
   "b2DynamicTree_CastRay: cast the ray INPUT (a RAY-CAST-INPUT) through the

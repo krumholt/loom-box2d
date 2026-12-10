@@ -88,6 +88,10 @@
 
 ;;; ---------------------------------------------------------- golden tests
 
+(defun valid-golden-hull-p (hull)
+  "False for a hull B2_ASSERT would reject, in a debug build only."
+  (or (not (debug-build-p)) (validate-hull hull)))
+
 (deftest geometry-golden
   (with-ieee-arithmetic ()
     (let ((hull (make-hull))
@@ -101,22 +105,27 @@
       (dolist (form (read-golden "geometry"))
         (setf (gethash (first form) seen) t)
         (ecase (first form)
+          ;; The golden includes bad hulls (fewer than 3 points), which box2d
+          ;; built without assertions turns into a 0.5 square; with assertions
+          ;; (debug build) B2_ASSERT( b2ValidateHull( hull ) ) rejects them, in
+          ;; C as here, so they are skipped then.
           (:make-polygon
            (destructuring-bind (h radius expected) (rest form)
-             (is-list= expected
-                       (polygon-list (make-polygon-from-hull (hull-from-list h hull) radius
-                                                             (scratch-polygon))))))
+             (when (valid-golden-hull-p (hull-from-list h hull))
+               (is-list= expected
+                         (polygon-list (make-polygon-from-hull hull radius (scratch-polygon)))))))
           (:make-offset-polygon
            (destructuring-bind (h px py c s expected) (rest form)
-             (is-list= expected
-                       (polygon-list (make-offset-polygon (hull-from-list h hull) (v2 px py)
-                                                          (rot c s) (scratch-polygon))))))
+             (when (valid-golden-hull-p (hull-from-list h hull))
+               (is-list= expected
+                         (polygon-list (make-offset-polygon hull (v2 px py) (rot c s)
+                                                            (scratch-polygon)))))))
           (:make-offset-rounded-polygon
            (destructuring-bind (h px py c s radius expected) (rest form)
-             (is-list= expected
-                       (polygon-list (make-offset-rounded-polygon (hull-from-list h hull) (v2 px py)
-                                                                  (rot c s) radius
-                                                                  (scratch-polygon))))))
+             (when (valid-golden-hull-p (hull-from-list h hull))
+               (is-list= expected
+                         (polygon-list (make-offset-rounded-polygon hull (v2 px py) (rot c s) radius
+                                                                    (scratch-polygon)))))))
           (:make-box
            (destructuring-bind (hw hh expected) (rest form)
              (is-list= expected (polygon-list (make-box hw hh (scratch-polygon))))))
@@ -225,12 +234,6 @@
       (is (= 24 (hash-table-count seen))))))
 
 ;;; Results that need distance.c (MAKE-PROXY, SHAPE-CAST, COMPUTE-SHAPE-DISTANCE).
-;;; Skipped, with a message, until src/distance.lisp provides them.
-
-(defun distance-functions-available-p ()
-  (and (fboundp 'loom-box2d::make-proxy)
-       (fboundp 'loom-box2d::shape-cast)
-       (fboundp 'loom-box2d::shape-distance)))
 
 (defun shape-cast-input-from-list (list &optional (input (make-shape-cast-input)))
   "LIST is (count radius points[16] translation.x translation.y max-fraction can-encroach)."
@@ -246,88 +249,85 @@
     input))
 
 (deftest geometry-distance-golden
-  (if (not (distance-functions-available-p))
-      (format t "~&SKIP geometry-distance-golden: make-proxy / shape-cast / ~
-                 shape-distance not defined yet (src/distance.lisp)~%")
-      (with-ieee-arithmetic ()
-        (let ((polygon (make-polygon))
-              (ray (make-ray-cast-input))
-              (input (make-shape-cast-input))
-              (circle (make-circle))
-              (capsule (make-capsule))
-              (mover (make-capsule))
-              (segment (make-segment))
-              (seen (make-hash-table)))
-          (flet ((set-capsule (c list)
-                   (destructuring-bind (x1 y1 x2 y2 r) list
-                     (setf (capsule-center1 c) (v2 x1 y1) (capsule-center2 c) (v2 x2 y2)
-                           (capsule-radius c) r))
-                   c)
-                 (set-circle (list)
-                   (destructuring-bind (x y r) list
-                     (setf (circle-center circle) (v2 x y) (circle-radius circle) r))
-                   circle)
-                 (set-segment (list)
-                   (destructuring-bind (x1 y1 x2 y2) list
-                     (setf (segment-point1 segment) (v2 x1 y1) (segment-point2 segment) (v2 x2 y2)))
-                   segment))
-            (dolist (form (read-golden "geometry-distance"))
-              (setf (gethash (first form) seen) t)
-              (ecase (first form)
-                (:point-in-polygon
-                 (destructuring-bind (p px py expected) (rest form)
-                   (is= expected (point-in-polygon (polygon-from-list p polygon) (v2 px py)))))
-                (:cast-ray-polygon
-                 (destructuring-bind (p ray-list expected) (rest form)
-                   (is-list= expected (cast-output-list
-                                       (cast-ray-polygon (polygon-from-list p polygon)
-                                                         (ray-from-list ray-list ray)
-                                                         (scratch-output))))))
-                (:cast-shape-circle
-                 (destructuring-bind (c in expected) (rest form)
-                   (is-list= expected (cast-output-list
-                                       (cast-shape-circle (set-circle c)
-                                                          (shape-cast-input-from-list in input)
-                                                          (scratch-output))))))
-                (:cast-shape-capsule
-                 (destructuring-bind (c in expected) (rest form)
-                   (is-list= expected (cast-output-list
-                                       (cast-shape-capsule (set-capsule capsule c)
-                                                           (shape-cast-input-from-list in input)
-                                                           (scratch-output))))))
-                (:cast-shape-segment
-                 (destructuring-bind (s in expected) (rest form)
-                   (is-list= expected (cast-output-list
-                                       (cast-shape-segment (set-segment s)
-                                                           (shape-cast-input-from-list in input)
-                                                           (scratch-output))))))
-                (:cast-shape-polygon
-                 (destructuring-bind (p in expected) (rest form)
-                   (is-list= expected (cast-output-list
-                                       (cast-shape-polygon (polygon-from-list p polygon)
-                                                           (shape-cast-input-from-list in input)
-                                                           (scratch-output))))))
-                (:collide-mover-and-circle
-                 (destructuring-bind (m c expected) (rest form)
-                   (is-list= expected (multiple-value-list
-                                       (collide-mover-and-circle (set-capsule mover m)
-                                                                 (set-circle c))))))
-                (:collide-mover-and-capsule
-                 (destructuring-bind (m c expected) (rest form)
-                   (is-list= expected (multiple-value-list
-                                       (collide-mover-and-capsule (set-capsule mover m)
-                                                                  (set-capsule capsule c))))))
-                (:collide-mover-and-polygon
-                 (destructuring-bind (m p expected) (rest form)
-                   (is-list= expected (multiple-value-list
-                                       (collide-mover-and-polygon (set-capsule mover m)
-                                                                  (polygon-from-list p polygon))))))
-                (:collide-mover-and-segment
-                 (destructuring-bind (m s expected) (rest form)
-                   (is-list= expected (multiple-value-list
-                                       (collide-mover-and-segment (set-capsule mover m)
-                                                                  (set-segment s)))))))))
-          (is (= 10 (hash-table-count seen)))))))
+  (with-ieee-arithmetic ()
+    (let ((polygon (make-polygon))
+          (ray (make-ray-cast-input))
+          (input (make-shape-cast-input))
+          (circle (make-circle))
+          (capsule (make-capsule))
+          (mover (make-capsule))
+          (segment (make-segment))
+          (seen (make-hash-table)))
+      (flet ((set-capsule (c list)
+               (destructuring-bind (x1 y1 x2 y2 r) list
+                 (setf (capsule-center1 c) (v2 x1 y1) (capsule-center2 c) (v2 x2 y2)
+                       (capsule-radius c) r))
+               c)
+             (set-circle (list)
+               (destructuring-bind (x y r) list
+                 (setf (circle-center circle) (v2 x y) (circle-radius circle) r))
+               circle)
+             (set-segment (list)
+               (destructuring-bind (x1 y1 x2 y2) list
+                 (setf (segment-point1 segment) (v2 x1 y1) (segment-point2 segment) (v2 x2 y2)))
+               segment))
+        (dolist (form (read-golden "geometry-distance"))
+          (setf (gethash (first form) seen) t)
+          (ecase (first form)
+            (:point-in-polygon
+             (destructuring-bind (p px py expected) (rest form)
+               (is= expected (point-in-polygon (polygon-from-list p polygon) (v2 px py)))))
+            (:cast-ray-polygon
+             (destructuring-bind (p ray-list expected) (rest form)
+               (is-list= expected (cast-output-list
+                                   (cast-ray-polygon (polygon-from-list p polygon)
+                                                     (ray-from-list ray-list ray)
+                                                     (scratch-output))))))
+            (:cast-shape-circle
+             (destructuring-bind (c in expected) (rest form)
+               (is-list= expected (cast-output-list
+                                   (cast-shape-circle (set-circle c)
+                                                      (shape-cast-input-from-list in input)
+                                                      (scratch-output))))))
+            (:cast-shape-capsule
+             (destructuring-bind (c in expected) (rest form)
+               (is-list= expected (cast-output-list
+                                   (cast-shape-capsule (set-capsule capsule c)
+                                                       (shape-cast-input-from-list in input)
+                                                       (scratch-output))))))
+            (:cast-shape-segment
+             (destructuring-bind (s in expected) (rest form)
+               (is-list= expected (cast-output-list
+                                   (cast-shape-segment (set-segment s)
+                                                       (shape-cast-input-from-list in input)
+                                                       (scratch-output))))))
+            (:cast-shape-polygon
+             (destructuring-bind (p in expected) (rest form)
+               (is-list= expected (cast-output-list
+                                   (cast-shape-polygon (polygon-from-list p polygon)
+                                                       (shape-cast-input-from-list in input)
+                                                       (scratch-output))))))
+            (:collide-mover-and-circle
+             (destructuring-bind (m c expected) (rest form)
+               (is-list= expected (multiple-value-list
+                                   (collide-mover-and-circle (set-capsule mover m)
+                                                             (set-circle c))))))
+            (:collide-mover-and-capsule
+             (destructuring-bind (m c expected) (rest form)
+               (is-list= expected (multiple-value-list
+                                   (collide-mover-and-capsule (set-capsule mover m)
+                                                              (set-capsule capsule c))))))
+            (:collide-mover-and-polygon
+             (destructuring-bind (m p expected) (rest form)
+               (is-list= expected (multiple-value-list
+                                   (collide-mover-and-polygon (set-capsule mover m)
+                                                              (polygon-from-list p polygon))))))
+            (:collide-mover-and-segment
+             (destructuring-bind (m s expected) (rest form)
+               (is-list= expected (multiple-value-list
+                                   (collide-mover-and-segment (set-capsule mover m)
+                                                              (set-segment s)))))))))
+      (is (= 10 (hash-table-count seen))))))
 
 ;;; ------------------------------------------- box2d's test_shape.c, test_collision.c
 
@@ -423,10 +423,9 @@
     (setf (circle-center circle) (v2 1f0 0f0))
     (is (point-in-circle circle (v2 0.5f0 0.5f0)))
     (is (not (point-in-circle circle (v2 4f0 -4f0)))))
-  (when (distance-functions-available-p)
-    (let ((box (make-box 1f0 1f0 (make-polygon))))
-      (is (point-in-polygon box (v2 0.5f0 0.5f0)))
-      (is (not (point-in-polygon box (v2 4f0 -4f0)))))))
+  (let ((box (make-box 1f0 1f0 (make-polygon))))
+    (is (point-in-polygon box (v2 0.5f0 0.5f0)))
+    (is (not (point-in-polygon box (v2 4f0 -4f0))))))
 
 (deftest ray-cast-shape-test
   ;; RayCastShapeTest of test_shape.c
@@ -533,6 +532,4 @@
                (aabb-ray-cast (aabb -1f0 -1f0 1f0 1f0) (v2 -2f0 0f0) (v2 2f0 0.5f0) out)
                (compute-hull (polygon-vertices polygon) 4 hull)))
         (work)
-        (let ((before (sb-ext:get-bytes-consed)))
-          (dotimes (i 100) (work))
-          (is (= before (sb-ext:get-bytes-consed))))))))
+        (is-non-consing (:name work) (work))))))

@@ -131,15 +131,6 @@ on shape 1, sensor 1 on shape 3."
 
 ;;; ------------------------------------------------------------ whole world
 
-(defparameter *sensor-scene-functions*
-  '(loom-box2d::create-world loom-box2d::destroy-world loom-box2d::create-body
-    loom-box2d::create-polygon-shape loom-box2d::create-circle-shape loom-box2d::destroy-shape
-    loom-box2d::body-disable loom-box2d::body-enable loom-box2d::world-step loom-box2d::begin-solve
-    ;; called by the broad-phase and the sensors
-    loom-box2d::create-contact loom-box2d::can-collide loom-box2d::should-bodies-collide
-    loom-box2d::get-body-transform loom-box2d::get-body-transform-quick
-    loom-box2d::make-shape-distance-proxy))
-
 (defun sensor-scene ()
   "The scene of tests/golden/sensor.c (sensorScene). Returns per step the list
 (contacts begin-events end-events) in the golden layout."
@@ -207,18 +198,15 @@ on shape 1, sensor 1 on shape 3."
     (nreverse results)))
 
 (deftest sensor-world-golden
-  (let ((missing (remove-if #'fboundp *sensor-scene-functions*)))
-    (if missing
-        (format t "~&SKIP sensor-world-golden: not defined yet: ~{~(~a~)~^ ~}~%" missing)
-        (let ((golden (remove-if-not (lambda (f) (member (symbol-name (first f)) '("STEP" "SENSOR-EVENTS")
-                                                         :test #'string=))
-                                     (read-golden "sensor")))
-              (got (sensor-scene)))
-          (loop for (contacts begins ends) in got
-                for step from 0
-                do (let ((step-form (pop golden)) (events-form (pop golden)))
-                     (is (equal (cons step contacts) (rest step-form)))
-                     (is (equal (list step (cons 'begin begins) (cons 'end ends))
-                                (subst-if 'begin (lambda (x) (and (symbolp x) (string= (symbol-name x) "BEGIN")))
-                                          (subst-if 'end (lambda (x) (and (symbolp x) (string= (symbol-name x) "END")))
-                                                    (rest events-form)))))))))))
+  (let ((golden (remove-if-not (lambda (f) (member (symbol-name (first f)) '("STEP" "SENSOR-EVENTS")
+                                                   :test #'string=))
+                               (read-golden "sensor")))
+        (got (sensor-scene)))
+    (loop for (contacts begins ends) in got
+          for step from 0
+          do (let ((step-form (pop golden)) (events-form (pop golden)))
+               (is (equal (cons step contacts) (rest step-form)))
+               (is (equal (list step (cons 'begin begins) (cons 'end ends))
+                          (subst-if 'begin (lambda (x) (and (symbolp x) (string= (symbol-name x) "BEGIN")))
+                                    (subst-if 'end (lambda (x) (and (symbolp x) (string= (symbol-name x) "END")))
+                                              (rest events-form)))))))))

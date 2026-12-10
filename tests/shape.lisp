@@ -4,8 +4,7 @@
 ;;;; shape-world-math  the cores of the world-level float functions (wind,
 ;;;;                   buoyancy, closest point, ray cast, point test), fed with
 ;;;;                   body data read from a real box2d world
-;;;; shape-world       bookkeeping through the public API; skipped until the
-;;;;                   world, body, contact and broad-phase files are merged
+;;;; shape-world       bookkeeping through the public API
 
 (in-package #:loom-box2d/test)
 
@@ -160,10 +159,8 @@ printed by tests/golden/shape-math.c."
     (with-ieee-arithmetic ()
       (dolist (s shapes)
         (compute-fat-shape-aabb s (xf 1d7 -2d6 0.6f0 0.8f0) 0.02f0)
-        (let ((before (sb-ext:get-bytes-consed)))
-          (dotimes (i 1000)
-            (compute-fat-shape-aabb s (xf 1d7 -2d6 0.6f0 0.8f0) 0.02f0))
-          (is (< (- (sb-ext:get-bytes-consed) before) 1024)))))))
+        (is-non-consing (:name compute-fat-shape-aabb)
+          (compute-fat-shape-aabb s (xf 1d7 -2d6 0.6f0 0.8f0) 0.02f0))))))
 
 (deftest shape-validity-predicates
   (let ((c (make-circle)) (p (make-polygon)) (m (default-surface-material))
@@ -247,13 +244,6 @@ printed by tests/golden/shape-math.c."
   "Call NAME, a function of another file, without a compile-time reference."
   `(funcall (find-symbol ,(symbol-name name) '#:loom-box2d) ,@args))
 
-(defparameter *shape-world-needs*
-  '(b2::create-world b2::destroy-world b2::get-world-from-id b2::world-step b2::begin-solve b2::create-body
-    b2::get-world b2::get-world-locked b2::get-body-full-id b2::get-body-sim
-    b2::get-body-transform b2::get-body-transform-quick b2::make-body-id*
-    b2::update-body-mass-data b2::destroy-contact b2::get-contact-sim
-    b2::%broad-phase-create-proxy b2::%broad-phase-move-proxy b2::broad-phase-destroy-proxy))
-
 (defun %id-list (index1 world0 generation) (list index1 world0 generation))
 (defun %shape-id-list (id)
   (%id-list (shape-id-index1 id) (shape-id-world0 id) (shape-id-generation id)))
@@ -263,15 +253,21 @@ printed by tests/golden/shape-math.c."
 (defun %material-list (m)
   (list (surface-material-friction m) (surface-material-restitution m)
         (surface-material-rolling-resistance m) (surface-material-tangent-speed m)
-        (surface-material-user-material-id m) (surface-material-custom-color m)))
+        (%s64 (surface-material-user-material-id m)) (surface-material-custom-color m)))
+
+(defun %s64 (u)
+  "The uint64 U as shape-world.c prints it: cast to long long."
+  (if (logbitp 63 u) (- u (expt 2 64)) u))
 
 (defun %filter-list (f)
-  (list (filter-category-bits f) (filter-mask-bits f) (filter-group-index f)))
+  (list (%s64 (filter-category-bits f)) (%s64 (filter-mask-bits f)) (filter-group-index f)))
 
 (defun %short-polygon-list (p)
   "count radius centroid, then COUNT vertices and COUNT normals (shape-world.c)."
-  (let ((n (polygon-count p)) (l (polygon-list p)))
-    (append (subseq l 0 4) (subseq l 4 (+ 4 (* 2 n))) (subseq l 36 (+ 36 (* 2 n))))))
+  (let* ((n (polygon-count p)) (l (polygon-list p))
+         (normals (+ 4 (length (polygon-vertices p)))))
+    (append (subseq l 0 4) (subseq l 4 (+ 4 (* 2 n)))
+            (subseq l normals (+ normals (* 2 n))))))
 
 (defun %chain-segment-list (cs)
   (multiple-value-call #'list
@@ -365,7 +361,8 @@ printed by tests/golden/shape-math.c."
            (shape-is-sensor id) (shape-get-density id) (shape-get-friction id)
            (shape-get-restitution id) (shape-get-user-material id))
      (multiple-value-list (shape-get-surface-material id))
-     (multiple-value-list (shape-get-filter id))
+     (multiple-value-bind (category mask group) (shape-get-filter id)
+       (list (%s64 category) (%s64 mask) group))
      (list (shape-are-sensor-events-enabled id) (shape-are-contact-events-enabled id)
            (shape-are-pre-solve-events-enabled id) (shape-are-hit-events-enabled id)
            (%chain-id-list chain-id))
@@ -470,7 +467,7 @@ printed by tests/golden/shape-math.c."
                                        collect (%material (* 0.1f0 (float (1+ i) 1f0)) :user (1+ i)))
                                  'simple-vector)))
           (setf cd (default-chain-def))
-          (setf (chain-def-points cd) (float-array '(0 0 2 1 4 1 6 0 8 0 10 1) 0)
+          (setf (chain-def-points cd) (float-array '(0f0 0f0 2f0 1f0 4f0 1f0 6f0 0f0 8f0 0f0 10f0 1f0) 0)
                 (chain-def-point-count cd) 6
                 (chain-def-ghost1 cd) (v2 -2f0 -1f0)
                 (chain-def-ghost2 cd) (v2 12f0 2f0)
@@ -479,7 +476,7 @@ printed by tests/golden/shape-math.c."
                 (filter-category-bits (chain-def-filter cd)) 4)
           (setf open-chain (create-chain body-b cd))
           (setf cd (default-chain-def))
-          (setf (chain-def-points cd) (float-array '(-2 -3 2 -3 2 -1 -2 -1) 0)
+          (setf (chain-def-points cd) (float-array '(-2f0 -3f0 2f0 -3f0 2f0 -1f0 -2f0 -1f0) 0)
                 (chain-def-point-count cd) 4
                 (chain-def-is-loop cd) t
                 (chain-def-materials cd) (subseq materials 2)
@@ -503,6 +500,8 @@ printed by tests/golden/shape-math.c."
             (emit (list* :chain :loop (chain-get-segment-count loop-chain) n
                          (loop for i below n collect (%shape-id-list (aref segs i)))))
             (emit (%shape-world-getters :loop-segment (aref segs 1))))
+          ;; s3 has no updateBodyMass; box2d asserts a clean mass in the step
+          (%api body-update-mass-from-shapes body-a)
           (%api world-step world-id (/ 1f0 60f0) 4)
           (emit (%shape-world-dump world :stepped))
           (emit (%shape-world-contacts :stepped s6))
@@ -571,16 +570,26 @@ printed by tests/golden/shape-math.c."
     (nreverse out)))
 
 (deftest shape-world-golden
-  (let ((missing (remove-if #'fboundp *shape-world-needs*)))
-    (if missing
-        (format t "~&SKIP shape-world-golden: needs ~(~{~a~^ ~}~) (world, body, contact, ~
-                   broad-phase files)~%" missing)
-        (with-ieee-arithmetic ()
-          (let ((expected (mapcar #'shape-golden-value (read-golden "shape-world")))
-                (got (%shape-world-run)))
-            (is= (length expected) (length got))
-            (loop for e in expected
-                  for g in got
-                  do (incf *checks*)
-                     (unless (tree-equal e g :test #'same)
-                       (report-failure 'shape-world-golden "expected ~s~%     got      ~s" e g))))))))
+  (with-ieee-arithmetic ()
+    (let ((expected (mapcar #'shape-golden-value (read-golden "shape-world")))
+          (got (%shape-world-run)))
+      (is= (length expected) (length got))
+      (loop for e in expected
+            for g in got
+            do (incf *checks*)
+               (unless (tree-equal e g :test #'same)
+                 (report-failure 'shape-world-golden "~a~%     expected ~s~%     got      ~s"
+                                 (%tree-difference e g) e g))))))
+
+(defun %tree-difference (e g &optional (path '()))
+  "A description of the first leaf where trees E and G differ (SAME on leaves)."
+  (cond ((and (consp e) (consp g))
+         (loop for i from 0
+               for ee = e then (cdr ee) for gg = g then (cdr gg)
+               while (or (consp ee) (consp gg))
+               do (when (or (atom ee) (atom gg))
+                    (return (format nil "at ~s: lengths differ" (reverse path))))
+                  (let ((d (%tree-difference (car ee) (car gg) (cons i path))))
+                    (when d (return d)))))
+        ((and (atom e) (atom g) (same e g)) nil)
+        (t (format nil "first difference at ~s: expected ~s, got ~s" (reverse path) e g))))
