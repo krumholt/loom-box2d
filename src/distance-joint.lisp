@@ -42,14 +42,6 @@
 
 ;;; ------------------------------------------------------------------ helpers
 
-(defmacro %distance-joint-check-input (block condition &optional result)
-  "B2_CHECK_INPUT / B2_CHECK_INPUT_RETURN: return RESULT from BLOCK when
-CONDITION is false (after a B2_ASSERT, active only in debug builds)."
-  ;; COORDINATOR: B2_CHECK_INPUT has no shared port in core.lisp; this is local.
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block ,result)))
-
 (defmacro %distance-joint-state (field states index)
   "stateX->FIELD (:V linear velocity, :W angular velocity, :DP delta position,
 :DQ delta rotation) of body state INDEX of the flat STATES, or of
@@ -81,7 +73,7 @@ b2_identityBodyState (the dummy state of a static body) for +NULL-INDEX+."
 (defun distance-joint-set-rest-length (joint-id length)
   "b2DistanceJoint_SetRestLength"
   (declare (type joint-id joint-id) (type single-float length))
-  (%distance-joint-check-input distance-joint-set-rest-length (valid-float-p length))
+  (check-input distance-joint-set-rest-length (valid-float-p length))
   (let* ((base (get-joint-sim-check-type joint-id :distance))
          (joint (joint-sim-distance-joint base)))
     (setf (distance-joint-length joint) (clamp length (linear-slop) (huge))
@@ -112,8 +104,8 @@ is the struct slot accessor)."
 (defun distance-joint-set-limits (joint-id min-length max-length)
   "b2DistanceJoint_SetLimits"
   (declare (type joint-id joint-id) (type single-float min-length max-length))
-  (%distance-joint-check-input distance-joint-set-limits (valid-float-p min-length))
-  (%distance-joint-check-input distance-joint-set-limits (valid-float-p max-length))
+  (check-input distance-joint-set-limits (valid-float-p min-length))
+  (check-input distance-joint-set-limits (valid-float-p max-length))
   (let* ((base (get-joint-sim-check-type joint-id :distance))
          (joint (joint-sim-distance-joint base)))
     (let ((min-length (clamp min-length (linear-slop) (huge)))
@@ -168,8 +160,8 @@ is the struct slot accessor)."
 (defun distance-joint-set-spring-force-range (joint-id lower-force upper-force)
   "b2DistanceJoint_SetSpringForceRange"
   (declare (type joint-id joint-id) (type single-float lower-force upper-force))
-  (%distance-joint-check-input distance-joint-set-spring-force-range (valid-float-p lower-force))
-  (%distance-joint-check-input distance-joint-set-spring-force-range (valid-float-p upper-force))
+  (check-input distance-joint-set-spring-force-range (valid-float-p lower-force))
+  (check-input distance-joint-set-spring-force-range (valid-float-p upper-force))
   (b2-assert (<= lower-force upper-force))
   (let ((joint (joint-sim-distance-joint (get-joint-sim-check-type joint-id :distance))))
     (setf (distance-joint-lower-spring-force joint) (min-float lower-force upper-force)
@@ -185,7 +177,7 @@ is the struct slot accessor)."
 (defun distance-joint-set-spring-hertz (joint-id hertz)
   "b2DistanceJoint_SetSpringHertz"
   (declare (type joint-id joint-id) (type single-float hertz))
-  (%distance-joint-check-input distance-joint-set-spring-hertz (valid-float-p hertz))
+  (check-input distance-joint-set-spring-hertz (valid-float-p hertz))
   (setf (distance-joint-hertz (joint-sim-distance-joint (get-joint-sim-check-type joint-id :distance)))
         hertz)
   nil)
@@ -193,7 +185,7 @@ is the struct slot accessor)."
 (defun distance-joint-set-spring-damping-ratio (joint-id damping-ratio)
   "b2DistanceJoint_SetSpringDampingRatio"
   (declare (type joint-id joint-id) (type single-float damping-ratio))
-  (%distance-joint-check-input distance-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
+  (check-input distance-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
   (setf (distance-joint-damping-ratio
          (joint-sim-distance-joint (get-joint-sim-check-type joint-id :distance)))
         damping-ratio)
@@ -238,7 +230,7 @@ is the struct slot accessor). Resets the motor impulse when the flag changes."
 (defun distance-joint-set-target-motor-speed (joint-id motor-speed)
   "b2DistanceJoint_SetTargetMotorSpeed"
   (declare (type joint-id joint-id) (type single-float motor-speed))
-  (%distance-joint-check-input distance-joint-set-target-motor-speed (valid-float-p motor-speed))
+  (check-input distance-joint-set-target-motor-speed (valid-float-p motor-speed))
   (setf (distance-joint-motor-speed (joint-sim-distance-joint (get-joint-sim-check-type joint-id :distance)))
         motor-speed)
   nil)
@@ -258,7 +250,7 @@ is the struct slot accessor). Resets the motor impulse when the flag changes."
 (defun distance-joint-set-max-motor-force (joint-id force)
   "b2DistanceJoint_SetMaxMotorForce"
   (declare (type joint-id joint-id) (type single-float force))
-  (%distance-joint-check-input distance-joint-set-max-motor-force (valid-float-p force))
+  (check-input distance-joint-set-max-motor-force (valid-float-p force))
   (setf (distance-joint-max-motor-force
          (joint-sim-distance-joint (get-joint-sim-check-type joint-id :distance)))
         force)

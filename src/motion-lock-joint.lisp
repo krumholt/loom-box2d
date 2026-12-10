@@ -26,14 +26,6 @@
 
 ;;; ------------------------------------------------------------------ helpers
 
-(defmacro %motion-lock-joint-check-input (block condition &optional result)
-  "B2_CHECK_INPUT / B2_CHECK_INPUT_RETURN: return RESULT from BLOCK when
-CONDITION is false (after a B2_ASSERT, active only in debug builds)."
-  ;; COORDINATOR: B2_CHECK_INPUT has no shared port in core.lisp; this is local.
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block ,result)))
-
 (defmacro %motion-lock-joint-state (field states index)
   "stateX->FIELD (:V :W :DP :DQ) of body state INDEX of STATES, or of
 b2_identityBodyState for +NULL-INDEX+ (see %DISTANCE-JOINT-STATE)."
@@ -73,7 +65,7 @@ incremental position updates, (values x y)."
 is the x axis of frame A, 1 the y axis). Resets that impulse component when the
 flag changes."
   (declare (type joint-id joint-id) (type i32 axis))
-  (%motion-lock-joint-check-input motion-lock-joint-enable-linear-lock (and (<= 0 axis) (< axis 2)))
+  (check-input motion-lock-joint-enable-linear-lock (and (<= 0 axis) (< axis 2)))
   (let* ((base (get-joint-sim-check-type joint-id :motion-lock))
          (joint (joint-sim-motion-lock-joint base))
          (lock-linear (motion-lock-joint-lock-linear joint))
@@ -88,7 +80,7 @@ flag changes."
 (defun motion-lock-joint-is-linear-lock-enabled (joint-id axis)
   "b2MotionLockJoint_IsLinearLockEnabled"
   (declare (type joint-id joint-id) (type i32 axis))
-  (%motion-lock-joint-check-input motion-lock-joint-is-linear-lock-enabled (and (<= 0 axis) (< axis 2)) nil)
+  (check-input motion-lock-joint-is-linear-lock-enabled (and (<= 0 axis) (< axis 2)) nil)
   (let ((base (get-joint-sim-check-type joint-id :motion-lock)))
     (= 1 (sbit (motion-lock-joint-lock-linear (joint-sim-motion-lock-joint base)) axis))))
 

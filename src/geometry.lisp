@@ -838,6 +838,23 @@ x y, plane offset, point x y, hit. Uses SHAPE-DISTANCE."
           (v2-aref pts 1) (segment-point2 segment))
     (collide-mover pts 2 0f0 mover (capsule-radius mover))))
 
+;;; ---------------------------------------------------------------- aabb.h
+
+(defmacro offset-aabb (box origin)
+  "b2OffsetAABB: the single-float BOX (a form of four values, relative to
+ORIGIN) lifted to the world by ORIGIN (a form of two doubles), rounded
+outward: lower bounds down, upper bounds up. Four values; BOX is evaluated
+first."
+  (let ((lx (gensym "LX")) (ly (gensym "LY")) (ux (gensym "UX")) (uy (gensym "UY"))
+        (ox (gensym "OX")) (oy (gensym "OY")))
+    `(multiple-value-bind (,lx ,ly ,ux ,uy) ,box
+       (multiple-value-bind (,ox ,oy) ,origin
+         (declare (type double-float ,ox ,oy) (type single-float ,lx ,ly ,ux ,uy))
+         (values (round-down-float (+ ,ox (coerce ,lx 'double-float)))
+                 (round-down-float (+ ,oy (coerce ,ly 'double-float)))
+                 (round-up-float (+ ,ox (coerce ,ux 'double-float)))
+                 (round-up-float (+ ,oy (coerce ,uy 'double-float))))))))
+
 ;;; ---------------------------------------------------------------- aabb.c
 
 (defvfun aabb-ray-cast ((a aabb single-float) (p1 v2 single-float) (p2 v2 single-float) output)

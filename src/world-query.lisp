@@ -32,22 +32,6 @@
 
 ;;; ------------------------------------------------------------ helpers
 
-;; COORDINATOR: b2OffsetAABB (aabb.h, static inline) is not ported elsewhere
-;; (no aabb.lisp; geometry.lisp holds aabb.c). Private macro here.
-(defmacro %world-query-offset-aabb (box origin)
-  "b2OffsetAABB: the single-float BOX (an aabb form) relative to the world
-position ORIGIN (a v2 form of doubles), lifted to a conservative world float
-box: lower bounds rounded down, upper bounds rounded up. Four values."
-  (let ((lx (gensym "LX")) (ly (gensym "LY")) (ux (gensym "UX")) (uy (gensym "UY"))
-        (ox (gensym "OX")) (oy (gensym "OY")))
-    `(multiple-value-bind (,lx ,ly ,ux ,uy) ,box
-       (multiple-value-bind (,ox ,oy) ,origin
-         (declare (type double-float ,ox ,oy) (type single-float ,lx ,ly ,ux ,uy))
-         (values (round-down-float (+ ,ox (coerce ,lx 'double-float)))
-                 (round-down-float (+ ,oy (coerce ,ly 'double-float)))
-                 (round-up-float (+ ,ox (coerce ,ux 'double-float)))
-                 (round-up-float (+ ,oy (coerce ,uy 'double-float))))))))
-
 (defmacro %world-query-shape-public-id (world shape-id shape)
   "(b2ShapeId){ shapeId + 1, world->worldId, shape->generation }"
   `(make-shape-id (1+ ,shape-id) (world-world-id ,world) (shape-generation ,shape)))
@@ -91,7 +75,7 @@ Returns b2TreeStats as two values: node visits and leaf visits."
     (b2-assert (aabb-valid-p aabb))
     ;; Lift to a world float box with outward rounding so the conservative tree
     ;; test never misses
-    (vlet* (((world-box aabb) (%world-query-offset-aabb aabb origin)))
+    (vlet* (((world-box aabb) (offset-aabb aabb origin)))
       (flet ((tree-query-callback (proxy-id user-data)
                ;; TreeQueryCallback
                (declare (ignore proxy-id) (type u64 user-data))
@@ -127,7 +111,7 @@ Returns b2TreeStats as two values: node visits and leaf visits."
       (return-from %world-overlap-shape (values 0 0)))
     (b2-assert (pos-valid-p origin))
     ;; Relative box lifted to world float with outward rounding, conservative for the tree
-    (vlet* (((box aabb) (%world-query-offset-aabb
+    (vlet* (((box aabb) (offset-aabb
                          (with-arithmetic (:f32)
                            (make-aabb (shape-proxy-points proxy) (shape-proxy-count proxy)
                                       (shape-proxy-radius proxy)))
@@ -339,7 +323,7 @@ Returns b2TreeStats as two values: node visits and leaf visits."
             (shape-cast-input-can-encroach local-input) nil)
       ;; Create a conservative world space box from the proxy and origin.
       (setf (box-cast-input-box tree-input)
-            (%world-query-offset-aabb
+            (offset-aabb
              (with-arithmetic (:f32)
                (make-aabb (shape-proxy-points proxy) (shape-proxy-count proxy)
                           (shape-proxy-radius proxy)))
@@ -413,7 +397,7 @@ the world is locked)."
         ;; Bound the capsule in origin relative space then lift to a conservative
         ;; world float box
         (setf (box-cast-input-box tree-input)
-              (%world-query-offset-aabb
+              (offset-aabb
                (with-arithmetic (:f32) (make-aabb points 2 (capsule-radius mover)))
                origin)
               (box-cast-input-translation tree-input) translation
@@ -460,7 +444,7 @@ call; copy it (COPY-PLANE-RESULT-INTO) to keep it. Returns NIL."
     (b2-assert (pos-valid-p origin))
     ;; Relative box lifted to world float with outward rounding, conservative for the tree
     (vlet* (((box aabb)
-             (%world-query-offset-aabb
+             (offset-aabb
               (with-arithmetic (:f32)
                 (vlet* (((r v2) (v2 (capsule-radius mover) (capsule-radius mover))))
                   (aabb-from-bounds
@@ -573,10 +557,10 @@ over FALLOFF. Changes velocities only; returns NIL."
     (multiple-value-bind (px py) (explosion-def-position explosion-def)
       (declare (type double-float px py))
       (%with-check-input-block
-        (%check-input-return (pos-valid-p (v2 px py)) nil)
-        (%check-input-return (and (valid-float-p radius) (>= radius 0f0)) nil)
-        (%check-input-return (and (valid-float-p falloff) (>= falloff 0f0)) nil)
-        (%check-input-return (valid-float-p impulse-per-length) nil)
+        (check-input %check-input-block (pos-valid-p (v2 px py)) nil)
+        (check-input %check-input-block (and (valid-float-p radius) (>= radius 0f0)) nil)
+        (check-input %check-input-block (and (valid-float-p falloff) (>= falloff 0f0)) nil)
+        (check-input %check-input-block (valid-float-p impulse-per-length) nil)
         (let ((world (get-world-from-id world-id)))
           (b2-assert (not (world-locked world)))
           (when (world-locked world)
@@ -584,7 +568,7 @@ over FALLOFF. Changes velocities only; returns NIL."
           ;; The broad-phase tree is float, so translate a local query box out to
           ;; world with outward rounding.
           (let ((extent (+ radius falloff)))
-            (vlet* (((box aabb) (%world-query-offset-aabb (aabb (- extent) (- extent) extent extent)
+            (vlet* (((box aabb) (offset-aabb (aabb (- extent) (- extent) extent extent)
                                                           (v2 px py))))
               (flet ((explosion-callback (proxy-id user-data)
                        (declare (ignore proxy-id) (type u64 user-data))

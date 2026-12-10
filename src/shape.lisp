@@ -82,19 +82,10 @@
 
 ;;; ------------------------------------------------------------------ helpers
 
-;; COORDINATOR: B2_CHECK_INPUT / B2_CHECK_INPUT_RETURN belong in core.lisp
-;; (core.h). Local versions until they exist there.
+;; The block of the shape API functions' CHECK-INPUT forms.
 (defmacro %with-check-input-block (&body body)
-  "The block %CHECK-INPUT-RETURN returns from."
+  "The block CHECK-INPUT %CHECK-INPUT-BLOCK returns from."
   `(block %check-input-block ,@body))
-
-(defmacro %check-input-return (condition result)
-  "B2_CHECK_INPUT_RETURN (and B2_CHECK_INPUT with RESULT nil): if CONDITION is
-false, assert (debug builds) and return RESULT from the enclosing
-%WITH-CHECK-INPUT-BLOCK."
-  `(unless ,condition
-     (b2-assert nil)
-     (return-from %check-input-block ,result)))
 
 (defmacro %shape-validate-solver-sets (world)
   "b2ValidateSolverSets, compiled in only with :loom-box2d-debug."
@@ -754,10 +745,10 @@ Returns CHAIN-SEGMENT."
   (declare (type body-id body-id) (type shape-def def))
   (%with-check-input-block
     (b2-assert (= (shape-def-internal-value def) +secret-cookie+))
-    (%check-input-return (and (valid-float-p (shape-def-density def))
+    (check-input %check-input-block (and (valid-float-p (shape-def-density def))
                               (>= (shape-def-density def) 0f0))
                          +null-shape-id+)
-    (%check-input-return (valid-material-p (shape-def-material def)) +null-shape-id+)
+    (check-input %check-input-block (valid-material-p (shape-def-material def)) +null-shape-id+)
     (let ((world (get-world-locked (body-id-world0 body-id))))
       (when (null world)
         (return-from create-shape +null-shape-id+))
@@ -778,7 +769,7 @@ Returns CHAIN-SEGMENT."
 CIRCLE is copied."
   (declare (type circle circle))
   (%with-check-input-block
-    (%check-input-return (valid-circle-p circle) +null-shape-id+)
+    (check-input %check-input-block (valid-circle-p circle) +null-shape-id+)
     (create-shape body-id def circle +circle-shape+)))
 
 (defun create-capsule-shape (body-id def capsule)
@@ -786,7 +777,7 @@ CIRCLE is copied."
 centers closer than the linear slop. CAPSULE is copied."
   (declare (type capsule capsule))
   (%with-check-input-block
-    (%check-input-return (valid-capsule-p capsule) +null-shape-id+)
+    (check-input %check-input-block (valid-capsule-p capsule) +null-shape-id+)
     (when (%within-linear-slop-p (capsule-center1 capsule) (capsule-center2 capsule))
       (return-from create-capsule-shape +null-shape-id+))
     (create-shape body-id def capsule +capsule-shape+)))
@@ -796,7 +787,7 @@ centers closer than the linear slop. CAPSULE is copied."
 POLYGON is copied."
   (declare (type polygon polygon))
   (%with-check-input-block
-    (%check-input-return (valid-polygon-p polygon) +null-shape-id+)
+    (check-input %check-input-block (valid-polygon-p polygon) +null-shape-id+)
     (create-shape body-id def polygon +polygon-shape+)))
 
 (defun create-segment-shape (body-id def segment)
@@ -804,7 +795,7 @@ POLYGON is copied."
 segment shorter than the linear slop. SEGMENT is copied."
   (declare (type segment segment))
   (%with-check-input-block
-    (%check-input-return (valid-segment-p segment) +null-shape-id+)
+    (check-input %check-input-block (valid-segment-p segment) +null-shape-id+)
     (when (%within-linear-slop-p (segment-point1 segment) (segment-point2 segment))
       (b2-assert nil)
       (return-from create-segment-shape +null-shape-id+))
@@ -815,7 +806,7 @@ segment shorter than the linear slop. SEGMENT is copied."
 is not modified (its ghost vertices are fixed in a copy)."
   (declare (type chain-segment chain-segment))
   (%with-check-input-block
-    (%check-input-return (valid-chain-segment-p chain-segment) +null-shape-id+)
+    (check-input %check-input-block (valid-chain-segment-p chain-segment) +null-shape-id+)
     (when (%within-linear-slop-p (chain-segment-point1 chain-segment)
                                  (chain-segment-point2 chain-segment))
       (b2-assert nil)
@@ -903,7 +894,7 @@ need to be called when destroying a body."
   (declare (type body-id body-id) (type chain-def def))
   (%with-check-input-block
     (b2-assert (= (chain-def-internal-value def) +secret-cookie+))
-    (%check-input-return (if (chain-def-is-loop def)
+    (check-input %check-input-block (if (chain-def-is-loop def)
                              (>= (chain-def-point-count def) 3)
                              (>= (chain-def-point-count def) 2))
                          +null-chain-id+)
@@ -913,16 +904,16 @@ need to be called when destroying a body."
            (points (chain-def-points def))
            (materials (chain-def-materials def))
            (material-count (chain-def-material-count def)))
-      (%check-input-return (or (= material-count 1) (= material-count segment-count))
+      (check-input %check-input-block (or (= material-count 1) (= material-count segment-count))
                            +null-chain-id+)
       (dotimes (i (chain-def-point-count def))
-        (%check-input-return (v2-valid-p (v2-aref points i)) +null-chain-id+))
+        (check-input %check-input-block (v2-valid-p (v2-aref points i)) +null-chain-id+))
       (dotimes (i material-count)
-        (%check-input-return (valid-material-p (svref materials i)) +null-chain-id+))
+        (check-input %check-input-block (valid-material-p (svref materials i)) +null-chain-id+))
       (unless (chain-def-is-loop def)
         ;; These are set to INFINITY in the default def as a sentinel to ensure they are set.
-        (%check-input-return (v2-valid-p (chain-def-ghost1 def)) +null-chain-id+)
-        (%check-input-return (v2-valid-p (chain-def-ghost2 def)) +null-chain-id+))
+        (check-input %check-input-block (v2-valid-p (chain-def-ghost1 def)) +null-chain-id+)
+        (check-input %check-input-block (v2-valid-p (chain-def-ghost2 def)) +null-chain-id+))
       (let ((world (get-world-locked (body-id-world0 body-id))))
         (when (null world)
           (return-from create-chain +null-chain-id+))
@@ -1078,7 +1069,7 @@ SEGMENT-ARRAY; returns the count written."
   "b2Chain_SetSurfaceMaterial: MATERIAL is copied."
   (declare (type chain-id chain-id) (type surface-material material))
   (%with-check-input-block
-    (%check-input-return (valid-material-p material) nil)
+    (check-input %check-input-block (valid-material-p material) nil)
     (let ((world (get-world-locked (chain-id-world0 chain-id))))
       (when (null world)
         (return-from chain-set-surface-material nil))
@@ -1093,7 +1084,7 @@ SEGMENT-ARRAY; returns the count written."
   "b2Chain_SetAllSurfaceMaterials: MATERIAL is copied."
   (declare (type chain-id chain-id) (type surface-material material))
   (%with-check-input-block
-    (%check-input-return (valid-material-p material) nil)
+    (check-input %check-input-block (valid-material-p material) nil)
     (let ((world (get-world-locked (chain-id-world0 chain-id))))
       (when (null world)
         (return-from chain-set-all-surface-materials nil))
@@ -1214,7 +1205,7 @@ WORLD-CAST-OUTPUT OUTPUT, which is returned."
   "b2Shape_SetDensity"
   (declare (type shape-id shape-id) (type single-float density))
   (%with-check-input-block
-    (%check-input-return (and (valid-float-p density) (>= density 0f0)) nil)
+    (check-input %check-input-block (and (valid-float-p density) (>= density 0f0)) nil)
     (let ((world (get-world-locked (shape-id-world0 shape-id))))
       (when (null world)
         (return-from shape-set-density nil))
@@ -1262,7 +1253,7 @@ WORLD-CAST-OUTPUT OUTPUT, which is returned."
   "b2Shape_SetFriction"
   (declare (type single-float friction))
   (%with-check-input-block
-    (%check-input-return (and (valid-float-p friction) (>= friction 0f0)) nil)
+    (check-input %check-input-block (and (valid-float-p friction) (>= friction 0f0)) nil)
     (%with-unlocked-shape-world (world shape-id)
       (let ((shape (get-shape world shape-id)))
         (setf (surface-material-friction (shape-material shape)) friction)
@@ -1277,7 +1268,7 @@ WORLD-CAST-OUTPUT OUTPUT, which is returned."
   "b2Shape_SetRestitution"
   (declare (type single-float restitution))
   (%with-check-input-block
-    (%check-input-return (and (valid-float-p restitution) (>= restitution 0f0)) nil)
+    (check-input %check-input-block (and (valid-float-p restitution) (>= restitution 0f0)) nil)
     (%with-unlocked-shape-world (world shape-id)
       (let ((shape (get-shape world shape-id)))
         (setf (surface-material-restitution (shape-material shape)) restitution)
@@ -1310,7 +1301,7 @@ WORLD-CAST-OUTPUT OUTPUT, which is returned."
   "b2Shape_SetSurfaceMaterial: SURFACE-MATERIAL is copied."
   (declare (type surface-material surface-material))
   (%with-check-input-block
-    (%check-input-return (valid-material-p surface-material) nil)
+    (check-input %check-input-block (valid-material-p surface-material) nil)
     (let* ((world (get-world (shape-id-world0 shape-id)))
            (shape (get-shape world shape-id)))
       (copy-surface-material-into (shape-material shape) surface-material)
@@ -1498,7 +1489,7 @@ is returned."
   "b2Shape_SetCircle: CIRCLE is copied."
   (declare (type circle circle))
   (%with-check-input-block
-    (%check-input-return (valid-circle-p circle) nil)
+    (check-input %check-input-block (valid-circle-p circle) nil)
     (let ((world (get-world-locked (shape-id-world0 shape-id))))
       (when world
         (%set-geometry-and-reset-proxy world (get-shape world shape-id) +circle-shape+ circle)))
@@ -1509,7 +1500,7 @@ is returned."
 CAPSULE is copied."
   (declare (type capsule capsule))
   (%with-check-input-block
-    (%check-input-return (valid-capsule-p capsule) nil)
+    (check-input %check-input-block (valid-capsule-p capsule) nil)
     (let ((world (get-world-locked (shape-id-world0 shape-id))))
       (when (null world)
         (return-from shape-set-capsule nil))
@@ -1522,7 +1513,7 @@ CAPSULE is copied."
   "b2Shape_SetSegment: SEGMENT is copied."
   (declare (type segment segment))
   (%with-check-input-block
-    (%check-input-return (valid-segment-p segment) nil)
+    (check-input %check-input-block (valid-segment-p segment) nil)
     (let ((world (get-world-locked (shape-id-world0 shape-id))))
       (when world
         (%set-geometry-and-reset-proxy world (get-shape world shape-id) +segment-shape+ segment)))
@@ -1532,7 +1523,7 @@ CAPSULE is copied."
   "b2Shape_SetPolygon: POLYGON is copied."
   (declare (type polygon polygon))
   (%with-check-input-block
-    (%check-input-return (valid-polygon-p polygon) nil)
+    (check-input %check-input-block (valid-polygon-p polygon) nil)
     (let ((world (get-world-locked (shape-id-world0 shape-id))))
       (when world
         (%set-geometry-and-reset-proxy world (get-shape world shape-id) +polygon-shape+ polygon)))
@@ -1543,7 +1534,7 @@ CAPSULE is copied."
 segment is shorter than the linear slop. CHAIN-SEGMENT is copied, not modified."
   (declare (type chain-segment chain-segment))
   (%with-check-input-block
-    (%check-input-return (valid-chain-segment-p chain-segment) nil)
+    (check-input %check-input-block (valid-chain-segment-p chain-segment) nil)
     (let ((world (get-world-locked (shape-id-world0 shape-id))))
       (when (null world)
         (return-from shape-set-chain-segment nil))

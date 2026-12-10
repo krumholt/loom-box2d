@@ -37,12 +37,6 @@
 ;;; ======================================================================
 ;;; Local helpers
 
-(defmacro %revolute-check-input (block condition)
-  "B2_CHECK_INPUT: return NIL from BLOCK if CONDITION is false (after a B2_ASSERT)."
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block nil)))
-
 (defmacro %revolute (joint-id)
   "b2GetJointSimCheckType(jointId, b2_revoluteJoint)->revoluteJoint"
   `(joint-sim-revolute-joint (get-joint-sim-check-type ,joint-id :revolute)))
@@ -76,7 +70,7 @@ is the slot accessor)"
 
 (defun revolute-joint-set-spring-hertz (joint-id hertz)
   "b2RevoluteJoint_SetSpringHertz"
-  (%revolute-check-input revolute-joint-set-spring-hertz (valid-float-p hertz))
+  (check-input revolute-joint-set-spring-hertz (valid-float-p hertz))
   (setf (revolute-joint-hertz (%revolute joint-id)) hertz)
   nil)
 
@@ -86,7 +80,7 @@ is the slot accessor)"
 
 (defun revolute-joint-set-spring-damping-ratio (joint-id damping-ratio)
   "b2RevoluteJoint_SetSpringDampingRatio"
-  (%revolute-check-input revolute-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
+  (check-input revolute-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
   (setf (revolute-joint-damping-ratio (%revolute joint-id)) damping-ratio)
   nil)
 
@@ -96,7 +90,7 @@ is the slot accessor)"
 
 (defun revolute-joint-set-target-angle (joint-id angle)
   "b2RevoluteJoint_SetTargetAngle"
-  (%revolute-check-input revolute-joint-set-target-angle (valid-float-p angle))
+  (check-input revolute-joint-set-target-angle (valid-float-p angle))
   (setf (revolute-joint-target-angle (%revolute joint-id)) angle)
   nil)
 
@@ -128,8 +122,8 @@ is the slot accessor)"
 
 (defun revolute-joint-set-limits (joint-id lower upper)
   "b2RevoluteJoint_SetLimits: the limits are ordered and clamped to +-0.99 pi."
-  (%revolute-check-input revolute-joint-set-limits (valid-float-p lower))
-  (%revolute-check-input revolute-joint-set-limits (valid-float-p upper))
+  (check-input revolute-joint-set-limits (valid-float-p lower))
+  (check-input revolute-joint-set-limits (valid-float-p upper))
   (b2-assert (<= lower upper))
   (let ((joint (%revolute joint-id)))
     (declare (type single-float lower upper))
@@ -157,7 +151,7 @@ is the slot accessor)"
 
 (defun revolute-joint-set-target-motor-speed (joint-id motor-speed)
   "b2RevoluteJoint_SetTargetMotorSpeed"
-  (%revolute-check-input revolute-joint-set-target-motor-speed (valid-float-p motor-speed))
+  (check-input revolute-joint-set-target-motor-speed (valid-float-p motor-speed))
   (setf (revolute-joint-motor-speed (%revolute joint-id)) motor-speed)
   nil)
 
@@ -167,7 +161,7 @@ is the slot accessor)"
 
 (defun revolute-joint-set-max-motor-torque (joint-id torque)
   "b2RevoluteJoint_SetMaxMotorTorque"
-  (%revolute-check-input revolute-joint-set-max-motor-torque (valid-float-p torque))
+  (check-input revolute-joint-set-max-motor-torque (valid-float-p torque))
   (setf (revolute-joint-max-motor-torque (%revolute joint-id)) torque)
   nil)
 
@@ -177,7 +171,7 @@ is the slot accessor)"
 
 (defun revolute-joint-set-max-spring-torque (joint-id torque)
   "b2RevoluteJoint_SetMaxSpringTorque: stored as b2MaxFloat(0, TORQUE)."
-  (%revolute-check-input revolute-joint-set-max-spring-torque (valid-float-p torque))
+  (check-input revolute-joint-set-max-spring-torque (valid-float-p torque))
   (let ((torque torque))
     (declare (type single-float torque))
     (setf (revolute-joint-max-spring-torque (%revolute joint-id)) (max-float 0f0 torque)))

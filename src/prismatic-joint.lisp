@@ -36,12 +36,6 @@
 ;;; ======================================================================
 ;;; Local helpers
 
-(defmacro %prismatic-check-input (block condition)
-  "B2_CHECK_INPUT: return NIL from BLOCK if CONDITION is false (after a B2_ASSERT)."
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block nil)))
-
 (defmacro %prismatic (joint-id)
   "b2GetJointSimCheckType(jointId, b2_prismaticJoint)->prismaticJoint"
   `(joint-sim-prismatic-joint (get-joint-sim-check-type ,joint-id :prismatic)))
@@ -75,7 +69,7 @@ is the slot accessor)"
 
 (defun prismatic-joint-set-spring-hertz (joint-id hertz)
   "b2PrismaticJoint_SetSpringHertz"
-  (%prismatic-check-input prismatic-joint-set-spring-hertz (valid-float-p hertz))
+  (check-input prismatic-joint-set-spring-hertz (valid-float-p hertz))
   (setf (prismatic-joint-hertz (%prismatic joint-id)) hertz)
   nil)
 
@@ -85,7 +79,7 @@ is the slot accessor)"
 
 (defun prismatic-joint-set-spring-damping-ratio (joint-id damping-ratio)
   "b2PrismaticJoint_SetSpringDampingRatio"
-  (%prismatic-check-input prismatic-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
+  (check-input prismatic-joint-set-spring-damping-ratio (valid-float-p damping-ratio))
   (setf (prismatic-joint-damping-ratio (%prismatic joint-id)) damping-ratio)
   nil)
 
@@ -95,7 +89,7 @@ is the slot accessor)"
 
 (defun prismatic-joint-set-target-translation (joint-id translation)
   "b2PrismaticJoint_SetTargetTranslation"
-  (%prismatic-check-input prismatic-joint-set-target-translation (valid-float-p translation))
+  (check-input prismatic-joint-set-target-translation (valid-float-p translation))
   (setf (prismatic-joint-target-translation (%prismatic joint-id)) translation)
   nil)
 
@@ -127,8 +121,8 @@ is the slot accessor)"
 
 (defun prismatic-joint-set-limits (joint-id lower upper)
   "b2PrismaticJoint_SetLimits: the limits are stored ordered."
-  (%prismatic-check-input prismatic-joint-set-limits (valid-float-p lower))
-  (%prismatic-check-input prismatic-joint-set-limits (valid-float-p upper))
+  (check-input prismatic-joint-set-limits (valid-float-p lower))
+  (check-input prismatic-joint-set-limits (valid-float-p upper))
   (b2-assert (<= lower upper))
   (let ((joint (%prismatic joint-id)))
     (declare (type single-float lower upper))
@@ -151,7 +145,7 @@ is the slot accessor)"
 
 (defun prismatic-joint-set-target-motor-speed (joint-id motor-speed)
   "b2PrismaticJoint_SetTargetMotorSpeed"
-  (%prismatic-check-input prismatic-joint-set-target-motor-speed (valid-float-p motor-speed))
+  (check-input prismatic-joint-set-target-motor-speed (valid-float-p motor-speed))
   (setf (prismatic-joint-motor-speed (%prismatic joint-id)) motor-speed)
   nil)
 
@@ -167,7 +161,7 @@ is the slot accessor)"
 
 (defun prismatic-joint-set-max-motor-force (joint-id force)
   "b2PrismaticJoint_SetMaxMotorForce"
-  (%prismatic-check-input prismatic-joint-set-max-motor-force (valid-float-p force))
+  (check-input prismatic-joint-set-max-motor-force (valid-float-p force))
   (setf (prismatic-joint-max-motor-force (%prismatic joint-id)) force)
   nil)
 

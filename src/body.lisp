@@ -74,14 +74,6 @@
 ;;; ======================================================================
 ;;; Local helpers
 
-(defmacro %body-check-input (block condition &optional result)
-  "B2_CHECK_INPUT / B2_CHECK_INPUT_RETURN: return RESULT from BLOCK if
-CONDITION is false (after a B2_ASSERT, active only in debug builds)."
-  ;; COORDINATOR: B2_CHECK_INPUT has no shared port in core.lisp; this is local.
-  `(unless ,condition
-     (b2-assert ,condition)
-     (return-from ,block ,result)))
-
 (defmacro %body-validate (form)
   "A call of a B2_ENABLE_VALIDATION validator (b2ValidateSolverSets ...):
 compiled only with :LOOM-BOX2D-DEBUG."
@@ -250,7 +242,7 @@ fast and time-of-impact flags) and to its state."
 +NULL-BODY-ID+ for invalid input or a locked world."
   (declare (type world-id world-id) (type body-def def))
   (b2-assert (= (body-def-internal-value def) +secret-cookie+))
-  (macrolet ((check (condition) `(%body-check-input create-body ,condition +null-body-id+)))
+  (macrolet ((check (condition) `(check-input create-body ,condition +null-body-id+)))
     (check (pos-valid-p (body-def-position def)))
     (check (rot-valid-p (body-def-rotation def)))
     (check (v2-valid-p (body-def-linear-velocity def)))
@@ -701,8 +693,8 @@ inertia and extents from its shapes."
   "b2Body_SetTransform: teleport the body; updates its shapes' AABBs and moves
 their proxies when they leave their fat AABBs."
   (declare (type body-id body-id))
-  (%body-check-input %body-set-transform (pos-valid-p position))
-  (%body-check-input %body-set-transform (rot-valid-p rotation))
+  (check-input %body-set-transform (pos-valid-p position))
+  (check-input %body-set-transform (rot-valid-p rotation))
   (b2-assert (body-is-valid body-id))
   (%with-body (world body) body-id
     (b2-assert (not (world-locked world)))
@@ -753,7 +745,7 @@ their proxies when they leave their fat AABBs."
 (defvfun body-set-linear-velocity (body-id (linear-velocity v2 single-float))
   "b2Body_SetLinearVelocity"
   (declare (type body-id body-id))
-  (%body-check-input %body-set-linear-velocity (v2-valid-p linear-velocity))
+  (check-input %body-set-linear-velocity (v2-valid-p linear-velocity))
   (%with-body (world body) body-id
     (when (= (body-type body) +static-body+)
       (return-from %body-set-linear-velocity nil))
@@ -767,7 +759,7 @@ their proxies when they leave their fat AABBs."
 (defun body-set-angular-velocity (body-id angular-velocity)
   "b2Body_SetAngularVelocity"
   (declare (type body-id body-id) (type single-float angular-velocity))
-  (%body-check-input body-set-angular-velocity (valid-float-p angular-velocity))
+  (check-input body-set-angular-velocity (valid-float-p angular-velocity))
   (%with-body (world body) body-id
     (when (or (= (body-type body) +static-body+)
               (/= 0 (logand (body-flags body) +fixed-rotation+)))
@@ -827,8 +819,8 @@ their proxies when they leave their fat AABBs."
 world transform TARGET (px py double, c s) in TIME-STEP."
   (declare (type body-id body-id) (type double-float target.px target.py)
            (type single-float target.c target.s time-step))
-  (%body-check-input %body-set-target-transform (world-xf-valid-p target))
-  (%body-check-input %body-set-target-transform (valid-float-p time-step))
+  (check-input %body-set-target-transform (world-xf-valid-p target))
+  (check-input %body-set-target-transform (valid-float-p time-step))
   (%with-body (world body) body-id
     (%%set-target-transform world body target.px target.py target.c target.s time-step wake)))
 
@@ -894,15 +886,15 @@ enabled; wake if asked."
 (defvfun body-apply-force (body-id (force v2 single-float) (point v2 double-float) wake)
   "b2Body_ApplyForce: a force at the world position POINT."
   (declare (type body-id body-id))
-  (%body-check-input %body-apply-force (v2-valid-p force))
-  (%body-check-input %body-apply-force (pos-valid-p point))
+  (check-input %body-apply-force (v2-valid-p force))
+  (check-input %body-apply-force (pos-valid-p point))
   (%with-body (world body) body-id
     (%%apply-force world body force.x force.y point.x point.y wake)))
 
 (defvfun body-apply-force-to-center (body-id (force v2 single-float) wake)
   "b2Body_ApplyForceToCenter"
   (declare (type body-id body-id))
-  (%body-check-input %body-apply-force-to-center (v2-valid-p force))
+  (check-input %body-apply-force-to-center (v2-valid-p force))
   (%with-body (world body) body-id
     (%apply-preamble %body-apply-force-to-center world body wake)
     (when (= (body-set-index body) +awake-set+)
@@ -913,7 +905,7 @@ enabled; wake if asked."
 (defun body-apply-torque (body-id torque wake)
   "b2Body_ApplyTorque"
   (declare (type body-id body-id) (type single-float torque))
-  (%body-check-input body-apply-torque (valid-float-p torque))
+  (check-input body-apply-torque (valid-float-p torque))
   (%with-body (world body) body-id
     (%apply-preamble body-apply-torque world body wake)
     (when (= (body-set-index body) +awake-set+)
@@ -953,8 +945,8 @@ enabled; wake if asked."
 (defvfun body-apply-linear-impulse (body-id (impulse v2 single-float) (point v2 double-float) wake)
   "b2Body_ApplyLinearImpulse: an impulse at the world position POINT."
   (declare (type body-id body-id))
-  (%body-check-input %body-apply-linear-impulse (v2-valid-p impulse))
-  (%body-check-input %body-apply-linear-impulse (pos-valid-p point))
+  (check-input %body-apply-linear-impulse (v2-valid-p impulse))
+  (check-input %body-apply-linear-impulse (pos-valid-p point))
   (%with-body (world body) body-id
     (%%apply-linear-impulse world body impulse.x impulse.y point.x point.y wake)))
 
@@ -976,7 +968,7 @@ enabled; wake if asked."
 (defvfun body-apply-linear-impulse-to-center (body-id (impulse v2 single-float) wake)
   "b2Body_ApplyLinearImpulseToCenter"
   (declare (type body-id body-id))
-  (%body-check-input %body-apply-linear-impulse-to-center (v2-valid-p impulse))
+  (check-input %body-apply-linear-impulse-to-center (v2-valid-p impulse))
   (%with-body (world body) body-id
     (%%apply-linear-impulse-to-center world body impulse.x impulse.y wake)))
 
@@ -997,7 +989,7 @@ enabled; wake if asked."
 (defun body-apply-angular-impulse (body-id impulse wake)
   "b2Body_ApplyAngularImpulse"
   (declare (type body-id body-id) (type single-float impulse))
-  (%body-check-input body-apply-angular-impulse (valid-float-p impulse))
+  (check-input body-apply-angular-impulse (valid-float-p impulse))
   (b2-assert (body-is-valid body-id))
   (%with-body (world body) body-id
     (%%apply-angular-impulse world body impulse wake)))
@@ -1218,10 +1210,10 @@ shape proxies in the tree of the new type."
   (declare (type body-id body-id) (type mass-data mass-data))
   (let ((mass (mass-data-mass mass-data))
         (rotational-inertia (mass-data-rotational-inertia mass-data)))
-    (%body-check-input body-set-mass-data (and (valid-float-p mass) (>= mass 0f0)))
-    (%body-check-input body-set-mass-data (and (valid-float-p rotational-inertia)
+    (check-input body-set-mass-data (and (valid-float-p mass) (>= mass 0f0)))
+    (check-input body-set-mass-data (and (valid-float-p rotational-inertia)
                                           (>= rotational-inertia 0f0)))
-    (%body-check-input body-set-mass-data (v2-valid-p (mass-data-center mass-data)))
+    (check-input body-set-mass-data (v2-valid-p (mass-data-center mass-data)))
     (%with-body-locked (world body) body-id body-set-mass-data
       (multiple-value-bind (cx cy) (mass-data-center mass-data)
         (%%set-mass-data world body mass cx cy rotational-inertia))))
@@ -1247,7 +1239,7 @@ shape proxies in the tree of the new type."
      (defun ,setter (body-id value)
        ,c-setter
        (declare (type body-id body-id) (type single-float value))
-       (%body-check-input ,setter (and (valid-float-p value) ,@extra-checks))
+       (check-input ,setter (and (valid-float-p value) ,@extra-checks))
        (%with-body-locked (world body) body-id ,setter
          (setf (,slot (get-body-sim world body)) value))
        nil)
@@ -1316,7 +1308,7 @@ shape proxies in the tree of the new type."
 (defun body-set-sleep-threshold (body-id sleep-threshold)
   "b2Body_SetSleepThreshold"
   (declare (type body-id body-id) (type single-float sleep-threshold))
-  (%body-check-input body-set-sleep-threshold
+  (check-input body-set-sleep-threshold
                 (and (valid-float-p sleep-threshold) (>= sleep-threshold 0f0)))
   (%with-body-locked (world body) body-id body-set-sleep-threshold
     (setf (body-sleep-threshold body) sleep-threshold))
@@ -1331,7 +1323,7 @@ shape proxies in the tree of the new type."
 (defun body-set-safety-factor (body-id safety-factor)
   "b2Body_SetSafetyFactor"
   (declare (type body-id body-id) (type single-float safety-factor))
-  (%body-check-input body-set-safety-factor
+  (check-input body-set-safety-factor
                 (and (valid-float-p safety-factor) (>= safety-factor 0f0)))
   (%with-body-locked (world body) body-id body-set-safety-factor
     (setf (body-safety-factor body) safety-factor))

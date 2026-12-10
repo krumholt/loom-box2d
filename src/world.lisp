@@ -85,27 +85,14 @@
 ;;; Small local helpers
 
 (defmacro %api-block (&body body)
-  "The body of an API function that uses %CHECK-INPUT."
+  "The body of an API function that uses (CHECK-INPUT %API ...)."
   `(block %api ,@body))
-
-(defmacro %check-input (condition &optional result)
-  "B2_CHECK_INPUT / B2_CHECK_INPUT_RETURN: return RESULT from the enclosing
-%API-BLOCK when CONDITION fails (box2d also logs; the port does not)."
-  `(unless ,condition (return-from %api ,result)))
 
 (defmacro %manifold-point (manifold i)
   "manifold->points + i (i is 0 or 1)"
   (let ((m (gensym "M")))
     `(let ((,m ,manifold))
        (if (= ,i 0) (manifold-point1 ,m) (manifold-point2 ,m)))))
-
-(defun %detect-simd-width ()
-  "b2GetSIMDWidth (simd.c, not owned by this file): 8 when the CPU has AVX2,
-else 4, as box2d's run-time detection on x86-64. COORDINATOR: belongs in a
-simd/core helper."
-  (if (sb-simd-internals:instruction-set-available-p
-       (sb-simd-internals:find-instruction-set :avx2))
-      8 4))
 
 ;;; ======================================================================
 ;;; The world registry (b2_worlds is *WORLDS*, world-types.lisp)
@@ -363,14 +350,14 @@ the null id when DEF is invalid or all B2_MAX_WORLDS worlds are in use."
   (declare (type world-def def))
   (%api-block
     (b2-assert (= (world-def-internal-value def) +secret-cookie+))
-    (%check-input (v2-valid-p (world-def-gravity def)) +null-world-id+)
-    (%check-input (valid-float-p (world-def-restitution-threshold def)) +null-world-id+)
-    (%check-input (>= (world-def-restitution-iterations def) 0) +null-world-id+)
-    (%check-input (valid-float-p (world-def-hit-event-threshold def)) +null-world-id+)
-    (%check-input (valid-float-p (world-def-contact-hertz def)) +null-world-id+)
-    (%check-input (valid-float-p (world-def-contact-damping-ratio def)) +null-world-id+)
-    (%check-input (valid-float-p (world-def-contact-speed def)) +null-world-id+)
-    (%check-input (and (valid-float-p (world-def-maximum-linear-speed def))
+    (check-input %api (v2-valid-p (world-def-gravity def)) +null-world-id+)
+    (check-input %api (valid-float-p (world-def-restitution-threshold def)) +null-world-id+)
+    (check-input %api (>= (world-def-restitution-iterations def) 0) +null-world-id+)
+    (check-input %api (valid-float-p (world-def-hit-event-threshold def)) +null-world-id+)
+    (check-input %api (valid-float-p (world-def-contact-hertz def)) +null-world-id+)
+    (check-input %api (valid-float-p (world-def-contact-damping-ratio def)) +null-world-id+)
+    (check-input %api (valid-float-p (world-def-contact-speed def)) +null-world-id+)
+    (check-input %api (and (valid-float-p (world-def-maximum-linear-speed def))
                        (> (world-def-maximum-linear-speed def) 0f0))
                   +null-world-id+)
     (let ((world-index +null-index+))
@@ -487,7 +474,7 @@ the null id when DEF is invalid or all B2_MAX_WORLDS worlds are in use."
               (world-locked world) nil
               (world-enable-warm-starting world) t
               (world-enable-continuous world) (world-def-enable-continuous def)
-              (world-simd-width world) (%detect-simd-width)
+              (world-simd-width world) (get-simd-width)
               (world-user-data world) (world-def-user-data def))
 
         ;; Task system. The port runs one worker; box2d's worker count is recorded.
@@ -521,7 +508,7 @@ so stale ids stay invalid. (The C frees become dropping the world object.)"
   (declare (type world-id world-id))
   (%api-block
     (let ((world (get-world-from-id world-id)))
-      (%check-input (not (world-locked world)))
+      (check-input %api (not (world-locked world)))
       (remhash world *step-drivers*)
       (let ((generation (world-generation world))
             (index (world-world-id world))
@@ -1227,7 +1214,7 @@ sub-steps: update the broad-phase pairs, collide, solve, continuous collision,
 sensors. Runs with IEEE non-trapping arithmetic, as box2d."
   (declare (type world-id world-id) (type single-float time-step) (type fixnum sub-step-count))
   (%api-block
-    (%check-input (valid-float-p time-step))
+    (check-input %api (valid-float-p time-step))
     (let ((world (get-world-from-id world-id)))
       (b2-assert (not (world-locked world)))
       (when (world-locked world)
@@ -1260,7 +1247,7 @@ invalid input or a locked world (box2d's empty batch). Run the tasks with IEEE
 non-trapping arithmetic (WITH-IEEE-ARITHMETIC)."
   (declare (type world-id world-id) (type single-float time-step) (type fixnum sub-step-count))
   (%api-block
-    (%check-input (valid-float-p time-step) nil)
+    (check-input %api (valid-float-p time-step) nil)
     (let ((world (get-world-from-id world-id)))
       (when (world-locked world)
         (return-from %api nil))
@@ -1485,7 +1472,7 @@ is the slot accessor)."
   "b2World_EnableSSE2Fallback: 4-wide contact solving even with AVX2."
   (declare (type world-id world-id))
   (%with-unlocked-world (world world-id)
-    (setf (world-simd-width world) (if flag 4 (%detect-simd-width)))))
+    (setf (world-simd-width world) (if flag 4 (get-simd-width)))))
 
 (defun world-get-awake-body-count (world-id)
   "b2World_GetAwakeBodyCount"
@@ -1508,7 +1495,7 @@ slot accessor)."
   "b2World_SetRestitutionThreshold"
   (declare (type world-id world-id) (type single-float value))
   (%api-block
-    (%check-input (valid-float-p value))
+    (check-input %api (valid-float-p value))
     (%with-unlocked-world (world world-id)
       (setf (world-restitution-threshold world) (clamp value 0f0 most-positive-single-float)))))
 
@@ -1520,7 +1507,7 @@ slot accessor)."
   "b2World_SetRestitutionIterations"
   (declare (type world-id world-id) (type fixnum iterations))
   (%api-block
-    (%check-input (>= iterations 0))
+    (check-input %api (>= iterations 0))
     (%with-unlocked-world (world world-id)
       (setf (world-restitution-iterations world)
             (clamp-int iterations 0 +max-restitution-iterations+)))))
@@ -1544,7 +1531,7 @@ WORLD-ENABLE-RESTITUTION-PROPAGATION is the slot accessor)."
   "b2World_SetHitEventThreshold"
   (declare (type world-id world-id) (type single-float value))
   (%api-block
-    (%check-input (valid-float-p value))
+    (check-input %api (valid-float-p value))
     (%with-unlocked-world (world world-id)
       (setf (world-hit-event-threshold world) (clamp value 0f0 most-positive-single-float)))))
 
@@ -1556,9 +1543,9 @@ WORLD-ENABLE-RESTITUTION-PROPAGATION is the slot accessor)."
   "b2World_SetContactTuning"
   (declare (type world-id world-id) (type single-float hertz damping-ratio push-speed))
   (%api-block
-    (%check-input (valid-float-p hertz))
-    (%check-input (valid-float-p damping-ratio))
-    (%check-input (valid-float-p push-speed))
+    (check-input %api (valid-float-p hertz))
+    (check-input %api (valid-float-p damping-ratio))
+    (check-input %api (valid-float-p push-speed))
     (%with-unlocked-world (world world-id)
       (setf (world-contact-hertz world) (clamp hertz 0f0 most-positive-single-float)
             (world-contact-damping-ratio world) (clamp damping-ratio 0f0 most-positive-single-float)
@@ -1574,7 +1561,7 @@ WORLD-ENABLE-RESTITUTION-PROPAGATION is the slot accessor)."
   "b2World_SetContactRecycleDistance"
   (declare (type world-id world-id) (type single-float recycle-distance))
   (%api-block
-    (%check-input (valid-float-p recycle-distance))
+    (check-input %api (valid-float-p recycle-distance))
     (%with-unlocked-world (world world-id)
       (setf (world-contact-recycle-distance world)
             (clamp recycle-distance 0f0 most-positive-single-float)))))
@@ -1587,7 +1574,7 @@ WORLD-ENABLE-RESTITUTION-PROPAGATION is the slot accessor)."
   "b2World_SetMaxLinearSpeed"
   (declare (type world-id world-id) (type single-float maximum-linear-speed))
   (%api-block
-    (%check-input (and (valid-float-p maximum-linear-speed) (> maximum-linear-speed 0f0)))
+    (check-input %api (and (valid-float-p maximum-linear-speed) (> maximum-linear-speed 0f0)))
     (%with-unlocked-world (world world-id)
       (setf (world-max-linear-speed world) maximum-linear-speed))))
 
@@ -1701,7 +1688,7 @@ PRE-CONTINUOUS-CALLBACK, each possibly NIL (the context is closed over)."
 (defvfun world-set-gravity (world-id (gravity v2 single-float))
   "b2World_SetGravity"
   (%api-block
-    (%check-input (v2-valid-p gravity))
+    (check-input %api (v2-valid-p gravity))
     (setf (world-gravity (get-world-from-id world-id)) gravity)
     nil))
 
