@@ -97,102 +97,27 @@ SIMD-WIDTH lanes (35 floats and 2 int32 indices per lane)."
 ;;; ======================================================================
 ;;; Local wide helpers
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun %csw-lanes (env)
-    "The lane count of the wide context ENV (4 or 8)."
-    (macroexpand-1 '(wlanes) env)))
+;;; In the wide stages: WSPLAT-AREF broadcasts a run-time scalar from memory
+;;; (VBROADCASTSS / SSE MOVSS + SHUFPS: no scalar float code inside 256-bit
+;;; code), WITH-CLEAN-UPPER ends a 256-bit region with VZEROUPPER (and is
+;;; PROGN in the 4-wide SSE context), WGATHER-... / WSCATTER-BODIES /
+;;; WPREFETCH-BODIES are loom-math's unchecked body-state lane accesses.
 
-(defmacro %csw-splat-aref (array index &environment env)
-  "b2SplatW of ARRAY[INDEX] (an F32-ARRAY element) without mixing scalar and
-256-bit code: a VBROADCASTSS from memory in the 8-wide context, a plain SSE
-load and shuffle in the 4-wide one. COORDINATOR: belongs in loom-math (a
-width-generic broadcast-aref; f32.4-broadcast-aref is VEX and so not usable on
-the SSE2 path)."
-  (ecase (%csw-lanes env)
-    (8 `(f32.8-broadcast-aref ,array ,index))
-    (4 `(sb-simd-sse:f32.4 (aref ,array ,index)))))
-
-(defmacro %csw-clean-upper (&body body &environment env)
-  "BODY, then VZEROUPPER in the 8-wide context (WITH-CLEAN-UPPER); just BODY in
-the 4-wide (SSE) one, which must not execute VEX instructions. COORDINATOR:
-belongs in loom-math (a width-generic WITH-CLEAN-UPPER)."
-  (if (eql (%csw-lanes env) 8)
-      `(with-clean-upper ,@body)
-      `(progn ,@body)))
-
-(defmacro %csw-lane (floats base field lane)
-  "Lane LANE of wide constraint FIELD in the block at float index BASE: a scalar place."
-  `(aref ,floats (+ ,base (* ,(wide-contact-field-index field) (wlanes)) ,lane)))
+(defmacro %csw-lane (floats base+lane field)
+  "Lane LANE of wide constraint FIELD in the block at float index BASE, given
+BASE+LANE (an INDEX bound once per lane): a scalar place. The field offset is
+a constant added last, so it folds into the addressing mode; (+ BASE (* F L)
+LANE) did not, and cost an LEA, a spill and a reload per field."
+  `(aref ,floats (+ ,base+lane (* ,(wide-contact-field-index field) (wlanes)))))
 
 (defmacro %define-wide-contact-task (name lambda-list &body body)
-  "DEFINE-WIDE-FUNCTION NAME (NAME/8 and NAME/4 from one BODY), except that the
+  "DEFINE-WIDE-FUNCTION NAME (NAME/8 and NAME/4 from one BODY) whose
 dispatcher NAME selects the instance by the world's SIMD width, as box2d's
 b2*_Wide functions do (contact_solver.c). LAMBDA-LIST must contain CONTEXT, the
-step context. COORDINATOR: loom-math's DEFINE-WIDE-FUNCTION could take the
-dispatch form as an option instead of this rewrite of its expansion."
+step context."
   (assert (member 'context lambda-list))
-  (let ((expansion (macroexpand-1 `(define-wide-function ,name ,lambda-list ,@body)))
-        (n8 (intern (format nil "~a/8" name) (symbol-package name)))
-        (n4 (intern (format nil "~a/4" name) (symbol-package name)))
-        (doc (when (stringp (first body)) (list (first body)))))
-    (destructuring-bind (progn def8 def4 dispatch) expansion
-      (assert (and (eq progn 'progn)
-                   (eq (second def8) n8) (eq (second def4) n4)
-                   (eq (first dispatch) 'defun) (eq (second dispatch) name)))
-      `(progn
-         ,def8
-         ,def4
-         (defun ,name ,lambda-list ,@doc
-           (if (= 8 (world-simd-width (step-context-world context)))
-               (,n8 ,@lambda-list)
-               (,n4 ,@lambda-list)))))))
-
-(defvar *%csw-zeros* (make-array 8 :element-type 'single-float :initial-element 0f0)
-  "Zeros for the VEX zero lanes of %CSW-GATHER-VELOCITIES (never written).")
-(declaim (type (simple-array single-float (8)) *%csw-zeros*))
-
-(defmacro %csw-gather-velocities (states indices offset &environment env)
-  "WGATHER-VELOCITIES, except that in the 8-wide context the zero vector of a
-null lane is a VEX load from a zero array. loom-math's 8-wide expansion uses
-(sb-simd-avx:f32.4 0f0), which compiles to a legacy-SSE XORPS: executed with
-dirty upper halves (inside the 256-bit kernel) it costs an SSE/AVX transition
-for every static body lane (it made warm start 4x slower than C).
-COORDINATOR: belongs in loom-math (fix WGATHER-VELOCITIES' :f32.8 zero)."
-  (if (/= (%csw-lanes env) 8)
-      `(wgather-velocities ,states ,indices ,offset)
-      (let ((s (gensym "S")) (v (gensym "V")) (o (gensym "O")) (zs (gensym "ZEROS"))
-            (is (loop for k below 8 collect (gensym "I")))
-            (as (loop for k below 8 collect (gensym "A")))
-            (bs (loop for k below 4 collect (gensym "B")))
-            (ts (loop for k below 4 collect (gensym "T"))))
-        `(let* ((,s (the f32-array ,states)) (,v (the s32-array ,indices)) (,o (the index ,offset))
-                (,zs (load-time-value *%csw-zeros* t))
-                ,@(loop for i in is for k from 0 collect `(,i (aref ,v (+ ,o ,k))))
-                ,@(loop for i in is for a in as
-                        collect `(,a (if (= ,i 0)
-                                         (sb-simd-avx:f32.4-aref ,zs 0)
-                                         (sb-simd-avx:f32.4-aref ,s (* 8 (- ,i 1))))))
-                ,@(loop for b in bs for lo in (subseq as 0 4) for hi in (subseq as 4)
-                        collect `(,b (sb-simd-avx:f32.8-insert-f32.4 (sb-simd-avx:f32.8! ,lo) ,hi 1)))
-                (,(first ts) (sb-simd-avx:f32.8-unpacklo ,(first bs) ,(second bs)))
-                (,(second ts) (sb-simd-avx:f32.8-unpackhi ,(first bs) ,(second bs)))
-                (,(third ts) (sb-simd-avx:f32.8-unpacklo ,(third bs) ,(fourth bs)))
-                (,(fourth ts) (sb-simd-avx:f32.8-unpackhi ,(third bs) ,(fourth bs))))
-           (declare (type (simple-array single-float (8)) ,zs))
-           (values (sb-simd-avx:f32.8-shuffle ,(first ts) ,(third ts) #x44)
-                   (sb-simd-avx:f32.8-shuffle ,(first ts) ,(third ts) #xEE)
-                   (sb-simd-avx:f32.8-shuffle ,(second ts) ,(fourth ts) #x44)
-                   (sb-simd-avx:f32.8-shuffle ,(second ts) ,(fourth ts) #xEE))))))
-
-(defmacro %csw-prefetch-bodies (states indices offset)
-  "b2PrefetchBodies: prefetch the body states of the (WLANES) base-1 indices at
-OFFSET. box2d prefetches states[-1] for a null index; that would be the array
-header here, so it prefetches state 0 instead (a hint, no effect on results)."
-  (let ((s (gensym "S")) (v (gensym "V")) (o (gensym "O")) (k (gensym "K")))
-    `(let ((,s ,states) (,v ,indices) (,o ,offset))
-       (declare (type f32-array ,s) (type s32-array ,v) (type index ,o))
-       (dotimes (,k (wlanes))
-         (prefetch ,s (* ,+body-state-stride+ (max 0 (- (aref ,v (+ ,o ,k)) 1))))))))
+  `(define-wide-function (,name :lanes (world-simd-width (step-context-world context)))
+       ,lambda-list ,@body))
 
 ;;; ======================================================================
 ;;; Prepare
@@ -249,7 +174,9 @@ zero contact sim; their body indices stay as the tail-block memset left them."
             ;; Scalar pass: the lanes of this block (B2_GATHER_LANES and the
             ;; manifold point gathers), outside any 256-bit code.
             (dotimes (lane (wlanes))
-              (let ((contact-index (+ first-contact lane)))
+              (let ((contact-index (+ first-contact lane))
+                    (bl (+ base lane)))
+                (declare (type index bl))
                 (if (< contact-index color-contact-count)
                     (let* ((c (contact-sim-array-ref sims contact-index))
                            (m (contact-sim-manifold c))
@@ -267,31 +194,31 @@ zero contact sim; their body indices stay as the tail-block memset left them."
                                  (encode-body-sim-index (body-array-ref bodies (contact-sim-body-id-a c))))
                               (= (contact-sim-encoded-body-sim-b c)
                                  (encode-body-sim-index (body-array-ref bodies (contact-sim-body-id-b c)))))))
-                      (setf (%csw-lane floats base :inv-mass-a lane) (contact-sim-inv-mass-a c)
-                            (%csw-lane floats base :inv-mass-b lane) (contact-sim-inv-mass-b c)
-                            (%csw-lane floats base :inv-i-a lane) (contact-sim-inv-i-a c)
-                            (%csw-lane floats base :inv-i-b lane) (contact-sim-inv-i-b c)
-                            (%csw-lane floats base :normal-x lane) (manifold-normal.x m)
-                            (%csw-lane floats base :normal-y lane) (manifold-normal.y m)
-                            (%csw-lane floats base :friction lane) (contact-sim-friction c)
-                            (%csw-lane floats base :tangent-speed lane) (contact-sim-tangent-speed c)
-                            (%csw-lane floats base :rolling-resistance lane) (contact-sim-rolling-resistance c)
-                            (%csw-lane floats base :rolling-impulse lane) (manifold-rolling-impulse m)
-                            (%csw-lane floats base :restitution lane) (contact-sim-restitution c)
-                            (%csw-lane floats base :anchor-a1-x lane) (manifold-point-anchor-a.x p1)
-                            (%csw-lane floats base :anchor-a1-y lane) (manifold-point-anchor-a.y p1)
-                            (%csw-lane floats base :anchor-b1-x lane) (manifold-point-anchor-b.x p1)
-                            (%csw-lane floats base :anchor-b1-y lane) (manifold-point-anchor-b.y p1)
-                            (%csw-lane floats base :base-separation1 lane) (manifold-point-separation p1)
-                            (%csw-lane floats base :normal-impulse1 lane) (manifold-point-normal-impulse p1)
-                            (%csw-lane floats base :tangent-impulse1 lane) (manifold-point-tangent-impulse p1)
-                            (%csw-lane floats base :anchor-a2-x lane) (manifold-point-anchor-a.x p2)
-                            (%csw-lane floats base :anchor-a2-y lane) (manifold-point-anchor-a.y p2)
-                            (%csw-lane floats base :anchor-b2-x lane) (manifold-point-anchor-b.x p2)
-                            (%csw-lane floats base :anchor-b2-y lane) (manifold-point-anchor-b.y p2)
-                            (%csw-lane floats base :base-separation2 lane) (manifold-point-separation p2)
-                            (%csw-lane floats base :normal-impulse2 lane) (manifold-point-normal-impulse p2)
-                            (%csw-lane floats base :tangent-impulse2 lane) (manifold-point-tangent-impulse p2))
+                      (setf (%csw-lane floats bl :inv-mass-a) (contact-sim-inv-mass-a c)
+                            (%csw-lane floats bl :inv-mass-b) (contact-sim-inv-mass-b c)
+                            (%csw-lane floats bl :inv-i-a) (contact-sim-inv-i-a c)
+                            (%csw-lane floats bl :inv-i-b) (contact-sim-inv-i-b c)
+                            (%csw-lane floats bl :normal-x) (manifold-normal.x m)
+                            (%csw-lane floats bl :normal-y) (manifold-normal.y m)
+                            (%csw-lane floats bl :friction) (contact-sim-friction c)
+                            (%csw-lane floats bl :tangent-speed) (contact-sim-tangent-speed c)
+                            (%csw-lane floats bl :rolling-resistance) (contact-sim-rolling-resistance c)
+                            (%csw-lane floats bl :rolling-impulse) (manifold-rolling-impulse m)
+                            (%csw-lane floats bl :restitution) (contact-sim-restitution c)
+                            (%csw-lane floats bl :anchor-a1-x) (manifold-point-anchor-a.x p1)
+                            (%csw-lane floats bl :anchor-a1-y) (manifold-point-anchor-a.y p1)
+                            (%csw-lane floats bl :anchor-b1-x) (manifold-point-anchor-b.x p1)
+                            (%csw-lane floats bl :anchor-b1-y) (manifold-point-anchor-b.y p1)
+                            (%csw-lane floats bl :base-separation1) (manifold-point-separation p1)
+                            (%csw-lane floats bl :normal-impulse1) (manifold-point-normal-impulse p1)
+                            (%csw-lane floats bl :tangent-impulse1) (manifold-point-tangent-impulse p1)
+                            (%csw-lane floats bl :anchor-a2-x) (manifold-point-anchor-a.x p2)
+                            (%csw-lane floats bl :anchor-a2-y) (manifold-point-anchor-a.y p2)
+                            (%csw-lane floats bl :anchor-b2-x) (manifold-point-anchor-b.x p2)
+                            (%csw-lane floats bl :anchor-b2-y) (manifold-point-anchor-b.y p2)
+                            (%csw-lane floats bl :base-separation2) (manifold-point-separation p2)
+                            (%csw-lane floats bl :normal-impulse2) (manifold-point-normal-impulse p2)
+                            (%csw-lane floats bl :tangent-impulse2) (manifold-point-tangent-impulse p2))
                       (setf (aref scratch lane) (float (manifold-point-count m) 1f0)
                             (aref scratch (+ (wlanes) lane))
                             (if (/= 0 (logand sim-flags +sim-had-time-of-impact+))
@@ -299,37 +226,37 @@ zero contact sim; their body indices stay as the tail-block memset left them."
                                 (- most-positive-single-float))))
                     ;; b2_zeroContactSim
                     (progn
-                      (setf (%csw-lane floats base :inv-mass-a lane) 0f0
-                            (%csw-lane floats base :inv-mass-b lane) 0f0
-                            (%csw-lane floats base :inv-i-a lane) 0f0
-                            (%csw-lane floats base :inv-i-b lane) 0f0
-                            (%csw-lane floats base :normal-x lane) 0f0
-                            (%csw-lane floats base :normal-y lane) 0f0
-                            (%csw-lane floats base :friction lane) 0f0
-                            (%csw-lane floats base :tangent-speed lane) 0f0
-                            (%csw-lane floats base :rolling-resistance lane) 0f0
-                            (%csw-lane floats base :rolling-impulse lane) 0f0
-                            (%csw-lane floats base :restitution lane) 0f0
-                            (%csw-lane floats base :anchor-a1-x lane) 0f0
-                            (%csw-lane floats base :anchor-a1-y lane) 0f0
-                            (%csw-lane floats base :anchor-b1-x lane) 0f0
-                            (%csw-lane floats base :anchor-b1-y lane) 0f0
-                            (%csw-lane floats base :base-separation1 lane) 0f0
-                            (%csw-lane floats base :normal-impulse1 lane) 0f0
-                            (%csw-lane floats base :tangent-impulse1 lane) 0f0
-                            (%csw-lane floats base :anchor-a2-x lane) 0f0
-                            (%csw-lane floats base :anchor-a2-y lane) 0f0
-                            (%csw-lane floats base :anchor-b2-x lane) 0f0
-                            (%csw-lane floats base :anchor-b2-y lane) 0f0
-                            (%csw-lane floats base :base-separation2 lane) 0f0
-                            (%csw-lane floats base :normal-impulse2 lane) 0f0
-                            (%csw-lane floats base :tangent-impulse2 lane) 0f0)
+                      (setf (%csw-lane floats bl :inv-mass-a) 0f0
+                            (%csw-lane floats bl :inv-mass-b) 0f0
+                            (%csw-lane floats bl :inv-i-a) 0f0
+                            (%csw-lane floats bl :inv-i-b) 0f0
+                            (%csw-lane floats bl :normal-x) 0f0
+                            (%csw-lane floats bl :normal-y) 0f0
+                            (%csw-lane floats bl :friction) 0f0
+                            (%csw-lane floats bl :tangent-speed) 0f0
+                            (%csw-lane floats bl :rolling-resistance) 0f0
+                            (%csw-lane floats bl :rolling-impulse) 0f0
+                            (%csw-lane floats bl :restitution) 0f0
+                            (%csw-lane floats bl :anchor-a1-x) 0f0
+                            (%csw-lane floats bl :anchor-a1-y) 0f0
+                            (%csw-lane floats bl :anchor-b1-x) 0f0
+                            (%csw-lane floats bl :anchor-b1-y) 0f0
+                            (%csw-lane floats bl :base-separation1) 0f0
+                            (%csw-lane floats bl :normal-impulse1) 0f0
+                            (%csw-lane floats bl :tangent-impulse1) 0f0
+                            (%csw-lane floats bl :anchor-a2-x) 0f0
+                            (%csw-lane floats bl :anchor-a2-y) 0f0
+                            (%csw-lane floats bl :anchor-b2-x) 0f0
+                            (%csw-lane floats bl :anchor-b2-y) 0f0
+                            (%csw-lane floats bl :base-separation2) 0f0
+                            (%csw-lane floats bl :normal-impulse2) 0f0
+                            (%csw-lane floats bl :tangent-impulse2) 0f0)
                       (setf (aref scratch lane) 0f0
                             (aref scratch (+ (wlanes) lane)) (- most-positive-single-float))))))
             ;; Wide pass over the block. Returns whether the normal velocities
             ;; were sampled, and whether any lane has restitution.
             (multiple-value-bind (sampled have-restitution)
-                (%csw-clean-upper
+                (with-clean-upper
                   (let ((zero (wzero))
                         (one (fconst 1))
                         (warm-start-scale (if warm-starting (fconst 1) (fconst 0))))
@@ -343,7 +270,7 @@ zero contact sim; their body indices stay as the tail-block memset left them."
                                       ;; Separation tweak to make contacts more rigid after a TOI event.
                                       (when (/= toi-flags 0)
                                         (let* ((separation (wcref floats base ,sep))
-                                               (lift-mask (w> separation (%csw-splat-aref scratch (* 2 (wlanes))))))
+                                               (lift-mask (w> separation (wsplat-aref scratch (* 2 (wlanes))))))
                                           (setf (wcref floats base ,sep)
                                                 (wblend separation
                                                         (fmax separation (wref scratch (wlanes)))
@@ -392,8 +319,8 @@ zero contact sim; their body indices stay as the tail-block memset left them."
                         ;; Only sample contact point normal velocity if needed.
                         (let ((have-restitution (wany-true-p (w> (wcref floats base :restitution) zero))))
                           (if (or (/= hit-events 0) have-restitution)
-                              (vlet* (((ba body-velocity) (%csw-gather-velocities states indices ia))
-                                      ((bb body-velocity) (%csw-gather-velocities states indices ib)))
+                              (vlet* (((ba body-velocity) (wgather-velocities states indices ia))
+                                      ((bb body-velocity) (wgather-velocities states indices ib)))
                                 (relative-velocity :anchor-a1-x :anchor-b1-x :relative-velocity1)
                                 (relative-velocity :anchor-a2-x :anchor-b2-x :relative-velocity2)
                                 (values t have-restitution))
@@ -404,16 +331,18 @@ zero contact sim; their body indices stay as the tail-block memset left them."
               ;; point-count checks keep box2d's zero contact sim untouched.
               (when sampled
                 (dotimes (lane (wlanes))
-                  (let ((contact-index (+ first-contact lane)))
+                  (let ((contact-index (+ first-contact lane))
+                        (bl (+ base lane)))
+                    (declare (type index bl))
                     (when (< contact-index color-contact-count)
                       (let* ((m (contact-sim-manifold (contact-sim-array-ref sims contact-index)))
                              (count (manifold-point-count m)))
                         (when (> count 0)
                           (setf (manifold-point-normal-velocity (manifold-point1 m))
-                                (%csw-lane floats base :relative-velocity1 lane)))
+                                (%csw-lane floats bl :relative-velocity1)))
                         (when (> count 1)
                           (setf (manifold-point-normal-velocity (manifold-point2 m))
-                                (%csw-lane floats base :relative-velocity2 lane)))))))))
+                                (%csw-lane floats bl :relative-velocity2)))))))))
             (incf wide-index))))
       ;; advance to next color
       (incf color-index))
@@ -441,11 +370,11 @@ the color's wide constraints [start, start + count) to the body velocities."
             (ib (wide-contact-index-b i)))
         (declare (type index base ia ib))
         (when (< (+ i 1) end)
-          (%csw-prefetch-bodies states indices (wide-contact-index-a (+ i 1)))
-          (%csw-prefetch-bodies states indices (wide-contact-index-b (+ i 1))))
+          (wprefetch-bodies states indices (wide-contact-index-a (+ i 1)))
+          (wprefetch-bodies states indices (wide-contact-index-b (+ i 1))))
         ;; Warm starting only needs the velocities
-        (vlet* (((ba body-velocity) (%csw-gather-velocities states indices ia))
-                ((bb body-velocity) (%csw-gather-velocities states indices ib))
+        (vlet* (((ba body-velocity) (wgather-velocities states indices ia))
+                ((bb body-velocity) (wgather-velocities states indices ib))
                 (tangent-x (wcref floats base :normal-y))
                 (tangent-y (f- (wzero) (wcref floats base :normal-x))))
           (macrolet ((warm-point (a b ni ti tni)
@@ -474,6 +403,11 @@ the color's wide constraints [start, start + count) to the body velocities."
 
 ;;; ======================================================================
 ;;; Solve with bias (push)
+
+;;; The per-point biases of the push stage, computed from the positions alone.
+(define-value-type %point-bias (velocity-bias mass-scale impulse-scale))
+(define-value-type %push-biases (velocity-bias1 mass-scale1 impulse-scale1
+                                 velocity-bias2 mass-scale2 impulse-scale2))
 
 (%define-wide-contact-task push-contacts-wide (block context)
   "b2PushContacts_Wide (_WideW4 / _WideW8): the solve stage with bias (soft
@@ -507,75 +441,80 @@ contact, speculative bias, no friction) over the color's wide constraints
             (ia (wide-contact-index-a i))
             (ib (wide-contact-index-b i)))
         (declare (type index base ia ib))
-        (vlet* (((ba body-state) (wgather-bodies states indices ia))
-                ((bb body-state) (wgather-bodies states indices ib))
-                (zero (wzero))
-                (soft-mask (wsoft-mask indices ia ib))
-                (bias-rate (wblend (%csw-splat-aref splats 2) (%csw-splat-aref splats 5) soft-mask))
-                (mass-scale (wblend (%csw-splat-aref splats 3) (%csw-splat-aref splats 6) soft-mask))
-                (impulse-scale (wblend (%csw-splat-aref splats 4) (%csw-splat-aref splats 7) soft-mask))
-                ((normal v2) (wcv2-ref floats base :normal-x))
-                ((dp v2) (v2- (values bb.dpx bb.dpy) (values ba.dpx ba.dpy))))
-          (macrolet ((bias (a b sep)
-                       ;; velocity bias, mass scale, impulse scale of one point
-                       `(vlet* (;; Moving anchors for current separation
-                                ((rs-a v2) (rot-rotate (values ba.qc ba.qs) (wcv2-ref floats base ,a)))
-                                ((rs-b v2) (rot-rotate (values bb.qc bb.qs) (wcv2-ref floats base ,b)))
-                                ;; compute current separation
-                                ((ds v2) (v2+ dp (v2- rs-b rs-a)))
-                                (s (f+ (v2-dot normal ds) (wcref floats base ,sep)))
-                                ;; Apply speculative bias if separation is greater than zero,
-                                ;; otherwise apply soft constraint bias
-                                (separated (w> s zero))
-                                ;; Speculative bias - positive
-                                (spec-bias (f* s (%csw-splat-aref splats 0)))
-                                ;; Overlap bias - negative when overlapped
-                                (overlap-bias (fmax (f* bias-rate s) (%csw-splat-aref splats 1))))
-                          (values (wblend overlap-bias spec-bias separated)
-                                  (wblend mass-scale (fconst 1) separated)
-                                  (wblend impulse-scale zero separated)))))
-            (multiple-value-bind (velocity-bias1 mass-scale1 impulse-scale1)
-                (bias :anchor-a1-x :anchor-b1-x :base-separation1)
-              (multiple-value-bind (velocity-bias2 mass-scale2 impulse-scale2)
-                  (bias :anchor-a2-x :anchor-b2-x :base-separation2)
-                (vlet* ((rn-a1 (v2-cross (wcv2-ref floats base :anchor-a1-x) normal))
-                        (rn-b1 (v2-cross (wcv2-ref floats base :anchor-b1-x) normal))
-                        (rn-a2 (v2-cross (wcv2-ref floats base :anchor-a2-x) normal))
-                        (rn-b2 (v2-cross (wcv2-ref floats base :anchor-b2-x) normal))
-                        (k21 (f+ (f+ (wcref floats base :inv-mass-a) (wcref floats base :inv-mass-b))
-                                 (f+ (f* (f* (wcref floats base :inv-i-a) rn-a1) rn-a2)
-                                     (f* (f* (wcref floats base :inv-i-b) rn-b1) rn-b2))))
-                        (dn (v2-dot (v2- (values bb.vx bb.vy) (values ba.vx ba.vy)) normal))
-                        (vn1 (f+ dn (f- (f* bb.w rn-b1) (f* ba.w rn-a1))))
-                        (vn2 (f+ dn (f- (f* bb.w rn-b2) (f* ba.w rn-a2))))
-                        (neg-impulse1 (f+ (f* (wcref floats base :normal-mass1)
-                                              (f+ (f* mass-scale1 vn1) velocity-bias1))
-                                          (f* impulse-scale1 (wcref floats base :normal-impulse1))))
-                        (impulse1 (fmax (fneg neg-impulse1) (fneg (wcref floats base :normal-impulse1)))))
-                  (setf (wcref floats base :normal-impulse1) (f+ (wcref floats base :normal-impulse1) impulse1)
-                        (wcref floats base :total-normal-impulse1)
-                        (f+ (wcref floats base :total-normal-impulse1) impulse1))
-                  (setf vn2 (wmul-add vn2 k21 impulse1))
-                  (vlet* ((neg-impulse2 (f+ (f* (wcref floats base :normal-mass2)
-                                                (f+ (f* mass-scale2 vn2) velocity-bias2))
-                                            (f* impulse-scale2 (wcref floats base :normal-impulse2))))
-                          (impulse2 (fmax (fneg neg-impulse2) (fneg (wcref floats base :normal-impulse2)))))
-                    (setf (wcref floats base :normal-impulse2) (f+ (wcref floats base :normal-impulse2) impulse2)
-                          (wcref floats base :total-normal-impulse2)
-                          (f+ (wcref floats base :total-normal-impulse2) impulse2))
-                    (vlet* ((impulse (f+ impulse1 impulse2))
-                            (px (f* impulse normal.x))
-                            (py (f* impulse normal.y))
-                            (angular-a (f+ (f* impulse1 rn-a1) (f* impulse2 rn-a2)))
-                            (angular-b (f+ (f* impulse1 rn-b1) (f* impulse2 rn-b2))))
-                      (setf ba.vx (wmul-sub ba.vx (wcref floats base :inv-mass-a) px)
-                            ba.vy (wmul-sub ba.vy (wcref floats base :inv-mass-a) py)
-                            ba.w (wmul-sub ba.w (wcref floats base :inv-i-a) angular-a)
-                            bb.vx (wmul-add bb.vx (wcref floats base :inv-mass-b) px)
-                            bb.vy (wmul-add bb.vy (wcref floats base :inv-mass-b) py)
-                            bb.w (wmul-add bb.w (wcref floats base :inv-i-b) angular-b))))))))
-          (wscatter-bodies states indices ia ba)
-          (wscatter-bodies states indices ib bb))))
+        ;; Positions first (WGATHER-DELTAS), dropped before the velocities
+        ;; are loaded; the normal is re-read from the block (see SOLVE-CONTACTS-WIDE).
+        (symbol-macrolet ((normal (wcv2-ref floats base :normal-x)))
+          (vlet* ((zero (wzero))
+                  ((pb %push-biases)
+                   (vlet* (((da body-delta) (wgather-deltas states indices ia))
+                           ((db body-delta) (wgather-deltas states indices ib))
+                           (soft-mask (wsoft-mask indices ia ib))
+                           (bias-rate (wblend (wsplat-aref splats 2) (wsplat-aref splats 5) soft-mask))
+                           ((dp v2) (v2- (values db.dpx db.dpy) (values da.dpx da.dpy))))
+                     (macrolet ((bias (a b sep)
+                                  `(vlet* (;; Moving anchors for current separation
+                                           ((rs-a v2) (rot-rotate (values da.qc da.qs) (wcv2-ref floats base ,a)))
+                                           ((rs-b v2) (rot-rotate (values db.qc db.qs) (wcv2-ref floats base ,b)))
+                                           ;; compute current separation
+                                           ((ds v2) (v2+ dp (v2- rs-b rs-a)))
+                                           (s (f+ (v2-dot normal ds) (wcref floats base ,sep)))
+                                           ;; Apply speculative bias if separation is greater than zero,
+                                           ;; otherwise apply soft constraint bias
+                                           (separated (w> s zero))
+                                           ;; Speculative bias - positive
+                                           (spec-bias (f* s (wsplat-aref splats 0)))
+                                           ;; Overlap bias - negative when overlapped
+                                           (overlap-bias (fmax (f* bias-rate s) (wsplat-aref splats 1))))
+                                     (values (wblend overlap-bias spec-bias separated)
+                                             (wblend (wblend (wsplat-aref splats 3) (wsplat-aref splats 6) soft-mask)
+                                                     (fconst 1) separated)
+                                             (wblend (wblend (wsplat-aref splats 4) (wsplat-aref splats 7) soft-mask)
+                                                     zero separated)))))
+                       (vlet* (((p1 %point-bias) (bias :anchor-a1-x :anchor-b1-x :base-separation1))
+                               ((p2 %point-bias) (bias :anchor-a2-x :anchor-b2-x :base-separation2)))
+                         (values p1.velocity-bias p1.mass-scale p1.impulse-scale
+                                 p2.velocity-bias p2.mass-scale p2.impulse-scale)))))
+                  (rn-a1 (v2-cross (wcv2-ref floats base :anchor-a1-x) normal))
+                  (rn-b1 (v2-cross (wcv2-ref floats base :anchor-b1-x) normal))
+                  (rn-a2 (v2-cross (wcv2-ref floats base :anchor-a2-x) normal))
+                  (rn-b2 (v2-cross (wcv2-ref floats base :anchor-b2-x) normal))
+                  (k21 (f+ (f+ (wcref floats base :inv-mass-a) (wcref floats base :inv-mass-b))
+                           (f+ (f* (f* (wcref floats base :inv-i-a) rn-a1) rn-a2)
+                               (f* (f* (wcref floats base :inv-i-b) rn-b1) rn-b2))))
+                  ((ba body-velocity) (wgather-velocities states indices ia))
+                  ((bb body-velocity) (wgather-velocities states indices ib))
+                  (dn (v2-dot (v2- (values bb.vx bb.vy) (values ba.vx ba.vy)) normal))
+                  (vn1 (f+ dn (f- (f* bb.w rn-b1) (f* ba.w rn-a1))))
+                  (vn2 (f+ dn (f- (f* bb.w rn-b2) (f* ba.w rn-a2))))
+                  (neg-impulse1 (f+ (f* (wcref floats base :normal-mass1)
+                                        (f+ (f* pb.mass-scale1 vn1) pb.velocity-bias1))
+                                    (f* pb.impulse-scale1 (wcref floats base :normal-impulse1))))
+                  (impulse1 (fmax (fneg neg-impulse1) (fneg (wcref floats base :normal-impulse1)))))
+            (setf (wcref floats base :normal-impulse1) (f+ (wcref floats base :normal-impulse1) impulse1)
+                  (wcref floats base :total-normal-impulse1)
+                  (f+ (wcref floats base :total-normal-impulse1) impulse1))
+            (setf vn2 (wmul-add vn2 k21 impulse1))
+            (vlet* ((neg-impulse2 (f+ (f* (wcref floats base :normal-mass2)
+                                          (f+ (f* pb.mass-scale2 vn2) pb.velocity-bias2))
+                                      (f* pb.impulse-scale2 (wcref floats base :normal-impulse2))))
+                    (impulse2 (fmax (fneg neg-impulse2) (fneg (wcref floats base :normal-impulse2)))))
+              (setf (wcref floats base :normal-impulse2) (f+ (wcref floats base :normal-impulse2) impulse2)
+                    (wcref floats base :total-normal-impulse2)
+                    (f+ (wcref floats base :total-normal-impulse2) impulse2))
+              (vlet* ((impulse (f+ impulse1 impulse2))
+                      ((n v2) normal)
+                      (px (f* impulse n.x))
+                      (py (f* impulse n.y))
+                      (angular-a (f+ (f* impulse1 rn-a1) (f* impulse2 rn-a2)))
+                      (angular-b (f+ (f* impulse1 rn-b1) (f* impulse2 rn-b2))))
+                (setf ba.vx (wmul-sub ba.vx (wcref floats base :inv-mass-a) px)
+                      ba.vy (wmul-sub ba.vy (wcref floats base :inv-mass-a) py)
+                      ba.w (wmul-sub ba.w (wcref floats base :inv-i-a) angular-a)
+                      bb.vx (wmul-add bb.vx (wcref floats base :inv-mass-b) px)
+                      bb.vy (wmul-add bb.vy (wcref floats base :inv-mass-b) py)
+                      bb.w (wmul-add bb.w (wcref floats base :inv-i-b) angular-b))
+                (wscatter-bodies states indices ia ba)
+                (wscatter-bodies states indices ib bb)))))))
     nil))
 
 ;;; ======================================================================
@@ -601,114 +540,124 @@ over the color's wide constraints [start, start + count)."
             (ia (wide-contact-index-a i))
             (ib (wide-contact-index-b i)))
         (declare (type index base ia ib))
-        (vlet* (((ba body-state) (wgather-bodies states indices ia))
-                ((bb body-state) (wgather-bodies states indices ib))
-                (zero (wzero))
-                ((normal v2) (wcv2-ref floats base :normal-x))
-                ((tangent v2) (v2-right-perp normal))
-                ((dp v2) (v2- (values bb.dpx bb.dpy) (values ba.dpx ba.dpy))))
-          (macrolet ((bias (a b sep)
-                       `(vlet* (;; Moving anchors for current separation
-                                ((rs-a v2) (rot-rotate (values ba.qc ba.qs) (wcv2-ref floats base ,a)))
-                                ((rs-b v2) (rot-rotate (values bb.qc bb.qs) (wcv2-ref floats base ,b)))
-                                ((ds v2) (v2+ dp (v2- rs-b rs-a)))
-                                (s (f+ (v2-dot normal ds) (wcref floats base ,sep))))
-                          ;; Speculative bias, positive if separated and zero if overlapped
-                          (fmax zero (f* s (%csw-splat-aref splats 0))))))
-            (vlet* ((velocity-bias1 (bias :anchor-a1-x :anchor-b1-x :base-separation1))
-                    (velocity-bias2 (bias :anchor-a2-x :anchor-b2-x :base-separation2))
-                    (rn-a1 (v2-cross (wcv2-ref floats base :anchor-a1-x) normal))
-                    (rn-b1 (v2-cross (wcv2-ref floats base :anchor-b1-x) normal))
-                    (rn-a2 (v2-cross (wcv2-ref floats base :anchor-a2-x) normal))
-                    (rn-b2 (v2-cross (wcv2-ref floats base :anchor-b2-x) normal))
-                    (rt-a1 (v2-cross (wcv2-ref floats base :anchor-a1-x) tangent))
-                    (rt-b1 (v2-cross (wcv2-ref floats base :anchor-b1-x) tangent))
-                    (rt-a2 (v2-cross (wcv2-ref floats base :anchor-a2-x) tangent))
-                    (rt-b2 (v2-cross (wcv2-ref floats base :anchor-b2-x) tangent))
-                    (wn-a1 (f* (wcref floats base :inv-i-a) rn-a1))
-                    (wn-b1 (f* (wcref floats base :inv-i-b) rn-b1))
-                    (wn-a2 (f* (wcref floats base :inv-i-a) rn-a2))
-                    (wn-b2 (f* (wcref floats base :inv-i-b) rn-b2))
-                    (wt-a1 (f* (wcref floats base :inv-i-a) rt-a1))
-                    (wt-b1 (f* (wcref floats base :inv-i-b) rt-b1))
-                    (inv-mass (f+ (wcref floats base :inv-mass-a) (wcref floats base :inv-mass-b)))
-                    (k21 (f+ inv-mass (f+ (f* wn-a1 rn-a2) (f* wn-b1 rn-b2))))
-                    (k31 (f+ (f* wn-a1 rt-a1) (f* wn-b1 rt-b1)))
-                    (k32 (f+ (f* wn-a2 rt-a1) (f* wn-b2 rt-b1)))
-                    (k41 (f+ (f* wn-a1 rt-a2) (f* wn-b1 rt-b2)))
-                    (k42 (f+ (f* wn-a2 rt-a2) (f* wn-b2 rt-b2)))
-                    (k43 (f+ inv-mass (f+ (f* wt-a1 rt-a2) (f* wt-b1 rt-b2))))
-                    ((dv v2) (v2- (values bb.vx bb.vy) (values ba.vx ba.vy)))
-                    (dn (v2-dot dv normal))
-                    (dt (f- (v2-dot dv tangent) (wcref floats base :tangent-speed)))
-                    (vn1 (f+ dn (f- (f* bb.w rn-b1) (f* ba.w rn-a1))))
-                    (vn2 (f+ dn (f- (f* bb.w rn-b2) (f* ba.w rn-a2))))
-                    (vt1 (f+ dt (f- (f* bb.w rt-b1) (f* ba.w rt-a1))))
-                    (vt2 (f+ dt (f- (f* bb.w rt-b2) (f* ba.w rt-a2))))
-                    (normal-impulse1 (fmax (fneg (f* (wcref floats base :normal-mass1) (f+ vn1 velocity-bias1)))
-                                           (fneg (wcref floats base :normal-impulse1)))))
-              (setf (wcref floats base :normal-impulse1) (f+ (wcref floats base :normal-impulse1) normal-impulse1)
-                    (wcref floats base :total-normal-impulse1)
-                    (f+ (wcref floats base :total-normal-impulse1) normal-impulse1))
-              (setf vn2 (wmul-add vn2 k21 normal-impulse1))
-              (vlet* ((normal-impulse2 (fmax (fneg (f* (wcref floats base :normal-mass2) (f+ vn2 velocity-bias2)))
-                                             (fneg (wcref floats base :normal-impulse2)))))
-                (setf (wcref floats base :normal-impulse2) (f+ (wcref floats base :normal-impulse2) normal-impulse2)
-                      (wcref floats base :total-normal-impulse2)
-                      (f+ (wcref floats base :total-normal-impulse2) normal-impulse2))
-                (setf vt1 (wmul-add (wmul-add vt1 k31 normal-impulse1) k32 normal-impulse2)
-                      vt2 (wmul-add (wmul-add vt2 k41 normal-impulse1) k42 normal-impulse2))
-                (vlet* ((angular-a (f+ (f* normal-impulse1 rn-a1) (f* normal-impulse2 rn-a2)))
-                        (angular-b (f+ (f* normal-impulse1 rn-b1) (f* normal-impulse2 rn-b2))))
-                  ;; Rolling resistance
-                  (unless (wall-zero-p (wcref floats base :rolling-resistance))
-                    (vlet* ((relative-w (f- (f- ba.w bb.w)
-                                            (f+ (f* (f+ wn-a1 wn-b1) normal-impulse1)
-                                                (f* (f+ wn-a2 wn-b2) normal-impulse2))))
-                            (k (f+ (wcref floats base :inv-i-a) (wcref floats base :inv-i-b)))
-                            (mask (w> k zero))
-                            (delta-lambda (wblend zero (f/ relative-w k) mask))
-                            (lambda0 (wcref floats base :rolling-impulse))
-                            (max-lambda (f* (wcref floats base :rolling-resistance)
-                                            (f+ (wcref floats base :normal-impulse1)
-                                                (wcref floats base :normal-impulse2)))))
-                      (setf (wcref floats base :rolling-impulse) (wsym-clamp (f+ lambda0 delta-lambda) max-lambda))
-                      (setf delta-lambda (f- (wcref floats base :rolling-impulse) lambda0))
-                      (vlet* ((wt-a2 (f* (wcref floats base :inv-i-a) rt-a2))
-                              (wt-b2 (f* (wcref floats base :inv-i-b) rt-b2)))
-                        (setf vt1 (wmul-add vt1 (f+ wt-a1 wt-b1) delta-lambda)
-                              vt2 (wmul-add vt2 (f+ wt-a2 wt-b2) delta-lambda)
-                              angular-a (f+ angular-a delta-lambda)
-                              angular-b (f+ angular-b delta-lambda)))))
-                  (vlet* ((max-friction1 (f* (wcref floats base :friction) (wcref floats base :normal-impulse1)))
-                          (tangent-impulse1 (fneg (f* (wcref floats base :tangent-mass1) vt1))))
-                    (setf tangent-impulse1
-                          (fmax (f- (fneg max-friction1) (wcref floats base :tangent-impulse1))
-                                (fmin tangent-impulse1 (f- max-friction1 (wcref floats base :tangent-impulse1)))))
-                    (setf (wcref floats base :tangent-impulse1)
-                          (f+ (wcref floats base :tangent-impulse1) tangent-impulse1))
-                    (setf vt2 (wmul-add vt2 k43 tangent-impulse1))
-                    (vlet* ((max-friction2 (f* (wcref floats base :friction) (wcref floats base :normal-impulse2)))
-                            (tangent-impulse2 (fneg (f* (wcref floats base :tangent-mass2) vt2))))
-                      (setf tangent-impulse2
-                            (fmax (f- (fneg max-friction2) (wcref floats base :tangent-impulse2))
-                                  (fmin tangent-impulse2 (f- max-friction2 (wcref floats base :tangent-impulse2)))))
-                      (setf (wcref floats base :tangent-impulse2)
-                            (f+ (wcref floats base :tangent-impulse2) tangent-impulse2))
-                      (setf angular-a (f+ angular-a (f+ (f* tangent-impulse1 rt-a1) (f* tangent-impulse2 rt-a2)))
-                            angular-b (f+ angular-b (f+ (f* tangent-impulse1 rt-b1) (f* tangent-impulse2 rt-b2))))
-                      (vlet* ((normal-impulse (f+ normal-impulse1 normal-impulse2))
-                              (tangent-impulse (f+ tangent-impulse1 tangent-impulse2))
-                              (px (f+ (f* normal-impulse normal.x) (f* tangent-impulse tangent.x)))
-                              (py (f+ (f* normal-impulse normal.y) (f* tangent-impulse tangent.y))))
-                        (setf ba.vx (wmul-sub ba.vx (wcref floats base :inv-mass-a) px)
-                              ba.vy (wmul-sub ba.vy (wcref floats base :inv-mass-a) py)
-                              ba.w (wmul-sub ba.w (wcref floats base :inv-i-a) angular-a)
-                              bb.vx (wmul-add bb.vx (wcref floats base :inv-mass-b) px)
-                              bb.vy (wmul-add bb.vy (wcref floats base :inv-mass-b) py)
-                              bb.w (wmul-add bb.w (wcref floats base :inv-i-b) angular-b)))))))))
-          (wscatter-bodies states indices ia ba)
-          (wscatter-bodies states indices ib bb))))
+        ;; Register pressure (SBCL spills beyond ~13 live wide values): the
+        ;; positions are gathered alone (WGATHER-DELTAS) and dropped before
+        ;; the velocities are loaded, and the normal and tangent are re-read
+        ;; from the block at each use. Same expressions as box2d, so the
+        ;; same bits.
+        (symbol-macrolet ((normal (wcv2-ref floats base :normal-x))
+                          (tangent (v2-right-perp (wcv2-ref floats base :normal-x))))
+          (vlet* ((zero (wzero))
+                  ((velocity-bias v2)     ; x: point 1, y: point 2
+                   (vlet* (((da body-delta) (wgather-deltas states indices ia))
+                           ((db body-delta) (wgather-deltas states indices ib))
+                           ((dp v2) (v2- (values db.dpx db.dpy) (values da.dpx da.dpy))))
+                     (macrolet ((bias (a b sep)
+                                  `(vlet* (;; Moving anchors for current separation
+                                           ((rs-a v2) (rot-rotate (values da.qc da.qs) (wcv2-ref floats base ,a)))
+                                           ((rs-b v2) (rot-rotate (values db.qc db.qs) (wcv2-ref floats base ,b)))
+                                           ((ds v2) (v2+ dp (v2- rs-b rs-a)))
+                                           (s (f+ (v2-dot normal ds) (wcref floats base ,sep))))
+                                     ;; Speculative bias, positive if separated and zero if overlapped
+                                     (fmax zero (f* s (wsplat-aref splats 0))))))
+                       (values (bias :anchor-a1-x :anchor-b1-x :base-separation1)
+                               (bias :anchor-a2-x :anchor-b2-x :base-separation2)))))
+                  (rn-a1 (v2-cross (wcv2-ref floats base :anchor-a1-x) normal))
+                  (rn-b1 (v2-cross (wcv2-ref floats base :anchor-b1-x) normal))
+                  (rn-a2 (v2-cross (wcv2-ref floats base :anchor-a2-x) normal))
+                  (rn-b2 (v2-cross (wcv2-ref floats base :anchor-b2-x) normal))
+                  (rt-a1 (v2-cross (wcv2-ref floats base :anchor-a1-x) tangent))
+                  (rt-b1 (v2-cross (wcv2-ref floats base :anchor-b1-x) tangent))
+                  (rt-a2 (v2-cross (wcv2-ref floats base :anchor-a2-x) tangent))
+                  (rt-b2 (v2-cross (wcv2-ref floats base :anchor-b2-x) tangent))
+                  (wn-a1 (f* (wcref floats base :inv-i-a) rn-a1))
+                  (wn-b1 (f* (wcref floats base :inv-i-b) rn-b1))
+                  (wn-a2 (f* (wcref floats base :inv-i-a) rn-a2))
+                  (wn-b2 (f* (wcref floats base :inv-i-b) rn-b2))
+                  (wt-a1 (f* (wcref floats base :inv-i-a) rt-a1))
+                  (wt-b1 (f* (wcref floats base :inv-i-b) rt-b1))
+                  (inv-mass (f+ (wcref floats base :inv-mass-a) (wcref floats base :inv-mass-b)))
+                  (k21 (f+ inv-mass (f+ (f* wn-a1 rn-a2) (f* wn-b1 rn-b2))))
+                  (k31 (f+ (f* wn-a1 rt-a1) (f* wn-b1 rt-b1)))
+                  (k32 (f+ (f* wn-a2 rt-a1) (f* wn-b2 rt-b1)))
+                  (k41 (f+ (f* wn-a1 rt-a2) (f* wn-b1 rt-b2)))
+                  (k42 (f+ (f* wn-a2 rt-a2) (f* wn-b2 rt-b2)))
+                  (k43 (f+ inv-mass (f+ (f* wt-a1 rt-a2) (f* wt-b1 rt-b2))))
+                  ((ba body-velocity) (wgather-velocities states indices ia))
+                  ((bb body-velocity) (wgather-velocities states indices ib))
+                  ((dv v2) (v2- (values bb.vx bb.vy) (values ba.vx ba.vy)))
+                  (dn (v2-dot dv normal))
+                  (dt (f- (v2-dot dv tangent) (wcref floats base :tangent-speed)))
+                  (vn1 (f+ dn (f- (f* bb.w rn-b1) (f* ba.w rn-a1))))
+                  (vn2 (f+ dn (f- (f* bb.w rn-b2) (f* ba.w rn-a2))))
+                  (vt1 (f+ dt (f- (f* bb.w rt-b1) (f* ba.w rt-a1))))
+                  (vt2 (f+ dt (f- (f* bb.w rt-b2) (f* ba.w rt-a2))))
+                  (normal-impulse1 (fmax (fneg (f* (wcref floats base :normal-mass1) (f+ vn1 velocity-bias.x)))
+                                         (fneg (wcref floats base :normal-impulse1)))))
+            (setf (wcref floats base :normal-impulse1) (f+ (wcref floats base :normal-impulse1) normal-impulse1)
+                  (wcref floats base :total-normal-impulse1)
+                  (f+ (wcref floats base :total-normal-impulse1) normal-impulse1))
+            (setf vn2 (wmul-add vn2 k21 normal-impulse1))
+            (vlet* ((normal-impulse2 (fmax (fneg (f* (wcref floats base :normal-mass2) (f+ vn2 velocity-bias.y)))
+                                           (fneg (wcref floats base :normal-impulse2)))))
+              (setf (wcref floats base :normal-impulse2) (f+ (wcref floats base :normal-impulse2) normal-impulse2)
+                    (wcref floats base :total-normal-impulse2)
+                    (f+ (wcref floats base :total-normal-impulse2) normal-impulse2))
+              (setf vt1 (wmul-add (wmul-add vt1 k31 normal-impulse1) k32 normal-impulse2)
+                    vt2 (wmul-add (wmul-add vt2 k41 normal-impulse1) k42 normal-impulse2))
+              (vlet* ((angular-a (f+ (f* normal-impulse1 rn-a1) (f* normal-impulse2 rn-a2)))
+                      (angular-b (f+ (f* normal-impulse1 rn-b1) (f* normal-impulse2 rn-b2))))
+                ;; Rolling resistance
+                (unless (wall-zero-p (wcref floats base :rolling-resistance))
+                  (vlet* ((relative-w (f- (f- ba.w bb.w)
+                                          (f+ (f* (f+ wn-a1 wn-b1) normal-impulse1)
+                                              (f* (f+ wn-a2 wn-b2) normal-impulse2))))
+                          (k (f+ (wcref floats base :inv-i-a) (wcref floats base :inv-i-b)))
+                          (mask (w> k zero))
+                          (delta-lambda (wblend zero (f/ relative-w k) mask))
+                          (lambda0 (wcref floats base :rolling-impulse))
+                          (max-lambda (f* (wcref floats base :rolling-resistance)
+                                          (f+ (wcref floats base :normal-impulse1)
+                                              (wcref floats base :normal-impulse2)))))
+                    (setf (wcref floats base :rolling-impulse) (wsym-clamp (f+ lambda0 delta-lambda) max-lambda))
+                    (setf delta-lambda (f- (wcref floats base :rolling-impulse) lambda0))
+                    (vlet* ((wt-a2 (f* (wcref floats base :inv-i-a) rt-a2))
+                            (wt-b2 (f* (wcref floats base :inv-i-b) rt-b2)))
+                      (setf vt1 (wmul-add vt1 (f+ wt-a1 wt-b1) delta-lambda)
+                            vt2 (wmul-add vt2 (f+ wt-a2 wt-b2) delta-lambda)
+                            angular-a (f+ angular-a delta-lambda)
+                            angular-b (f+ angular-b delta-lambda)))))
+                (vlet* ((max-friction1 (f* (wcref floats base :friction) (wcref floats base :normal-impulse1)))
+                        (tangent-impulse1 (fneg (f* (wcref floats base :tangent-mass1) vt1))))
+                  (setf tangent-impulse1
+                        (fmax (f- (fneg max-friction1) (wcref floats base :tangent-impulse1))
+                              (fmin tangent-impulse1 (f- max-friction1 (wcref floats base :tangent-impulse1)))))
+                  (setf (wcref floats base :tangent-impulse1)
+                        (f+ (wcref floats base :tangent-impulse1) tangent-impulse1))
+                  (setf vt2 (wmul-add vt2 k43 tangent-impulse1))
+                  (vlet* ((max-friction2 (f* (wcref floats base :friction) (wcref floats base :normal-impulse2)))
+                          (tangent-impulse2 (fneg (f* (wcref floats base :tangent-mass2) vt2))))
+                    (setf tangent-impulse2
+                          (fmax (f- (fneg max-friction2) (wcref floats base :tangent-impulse2))
+                                (fmin tangent-impulse2 (f- max-friction2 (wcref floats base :tangent-impulse2)))))
+                    (setf (wcref floats base :tangent-impulse2)
+                          (f+ (wcref floats base :tangent-impulse2) tangent-impulse2))
+                    (setf angular-a (f+ angular-a (f+ (f* tangent-impulse1 rt-a1) (f* tangent-impulse2 rt-a2)))
+                          angular-b (f+ angular-b (f+ (f* tangent-impulse1 rt-b1) (f* tangent-impulse2 rt-b2))))
+                    (vlet* ((normal-impulse (f+ normal-impulse1 normal-impulse2))
+                            (tangent-impulse (f+ tangent-impulse1 tangent-impulse2))
+                            ((n v2) normal)
+                            ((tg v2) tangent)
+                            (px (f+ (f* normal-impulse n.x) (f* tangent-impulse tg.x)))
+                            (py (f+ (f* normal-impulse n.y) (f* tangent-impulse tg.y))))
+                      (setf ba.vx (wmul-sub ba.vx (wcref floats base :inv-mass-a) px)
+                            ba.vy (wmul-sub ba.vy (wcref floats base :inv-mass-a) py)
+                            ba.w (wmul-sub ba.w (wcref floats base :inv-i-a) angular-a)
+                            bb.vx (wmul-add bb.vx (wcref floats base :inv-mass-b) px)
+                            bb.vy (wmul-add bb.vy (wcref floats base :inv-mass-b) py)
+                            bb.w (wmul-add bb.w (wcref floats base :inv-i-b) angular-b))
+                      (wscatter-bodies states indices ia ba)
+                      (wscatter-bodies states indices ib bb))))))))))
     nil))
 
 ;;; ======================================================================
@@ -738,62 +687,73 @@ propagation, blocks whose lanes all have zero restitution are skipped."
             (ib (wide-contact-index-b i)))
         (declare (type index base ia ib))
         (unless (and (not propagate) (wall-zero-p (wcref floats base :restitution)))
-          (vlet* (((ba body-state) (wgather-bodies states indices ia))
-                  ((bb body-state) (wgather-bodies states indices ib))
-                  (zero (wzero))
-                  (restitution-mask (w> (wcref floats base :restitution) zero))
-                  ((dp v2) (v2- (values bb.dpx bb.dpy) (values ba.dpx ba.dpy))))
-            (macrolet ((restitution-point (a b sep nm ni tni rv ri)
-                         `(vlet* ((normal-mass (if propagate
-                                                   (wcref floats base ,nm)
-                                                   (wblend zero (wcref floats base ,nm) restitution-mask)))
-                                  ((ra v2) (wcv2-ref floats base ,a))
-                                  ((rb v2) (wcv2-ref floats base ,b))
-                                  ((normal v2) (wcv2-ref floats base :normal-x))
-                                  (compression-impulse (f- (wcref floats base ,tni) (wcref floats base ,ri)))
-                                  (armed (wand (wand restitution-mask
-                                                     (w< (wcref floats base ,rv) (%csw-splat-aref splats 1)))
-                                               (w> compression-impulse zero)))
-                                  ((rs-a v2) (rot-rotate (values ba.qc ba.qs) ra))
-                                  ((rs-b v2) (rot-rotate (values bb.qc bb.qs) rb))
-                                  ((ds v2) (v2+ dp (v2- rs-b rs-a)))
-                                  (s (f+ (v2-dot normal ds) (wcref floats base ,sep)))
-                                  (spec-bias (fmax zero (f* s (%csw-splat-aref splats 0))))
-                                  (velocity-bias (wblend spec-bias
-                                                         (f* (wcref floats base :restitution) (wcref floats base ,rv))
-                                                         armed))
-                                  (dvx (f- (f- bb.vx (f* bb.w rb.y)) (f- ba.vx (f* ba.w ra.y))))
-                                  (dvy (f- (f+ bb.vy (f* bb.w rb.x)) (f+ ba.vy (f* ba.w ra.x))))
-                                  (vn (f+ (f* dvx normal.x) (f* dvy normal.y)))
-                                  (neg-impulse (f* normal-mass (f+ vn velocity-bias)))
-                                  (new-impulse (fmax (f- (wcref floats base ,ni) neg-impulse) zero))
-                                  (impulse (f- new-impulse (wcref floats base ,ni)))
-                                  (approach-impulse (fmin (fmax (fneg (f* normal-mass vn)) zero)
-                                                          (fmax impulse zero)))
-                                  (allowance (f- (f* (wcref floats base :restitution)
-                                                     (f+ compression-impulse approach-impulse))
-                                                 (wcref floats base ,ri)))
-                                  (max-impulse (f+ approach-impulse (fmax allowance zero))))
-                            (setf impulse (wblend impulse (fmin impulse max-impulse) armed))
-                            (setf (wcref floats base ,ni) (f+ (wcref floats base ,ni) impulse)
-                                  (wcref floats base ,ri) (f+ (wcref floats base ,ri) (f- impulse approach-impulse))
-                                  (wcref floats base ,tni) (f+ (wcref floats base ,tni) impulse))
-                            (vlet* ((px (f* impulse normal.x))
-                                    (py (f* impulse normal.y)))
-                              (setf ba.vx (wmul-sub ba.vx (wcref floats base :inv-mass-a) px)
-                                    ba.vy (wmul-sub ba.vy (wcref floats base :inv-mass-a) py)
-                                    ba.w (wmul-sub ba.w (wcref floats base :inv-i-a)
-                                                   (f- (f* ra.x py) (f* ra.y px)))
-                                    bb.vx (wmul-add bb.vx (wcref floats base :inv-mass-b) px)
-                                    bb.vy (wmul-add bb.vy (wcref floats base :inv-mass-b) py)
-                                    bb.w (wmul-add bb.w (wcref floats base :inv-i-b)
-                                                   (f- (f* rb.x py) (f* rb.y px))))))))
-              (restitution-point :anchor-a1-x :anchor-b1-x :base-separation1 :normal-mass1 :normal-impulse1
-                                 :total-normal-impulse1 :relative-velocity1 :restitution-impulse1)
-              (restitution-point :anchor-a2-x :anchor-b2-x :base-separation2 :normal-mass2 :normal-impulse2
-                                 :total-normal-impulse2 :relative-velocity2 :restitution-impulse2))
-            (wscatter-bodies states indices ia ba)
-            (wscatter-bodies states indices ib bb)))))
+          ;; Positions first (WGATHER-DELTAS): the speculative biases of both
+          ;; points, then the velocities; constraint fields are re-read from
+          ;; the block (see SOLVE-CONTACTS-WIDE).
+          (symbol-macrolet ((normal (wcv2-ref floats base :normal-x))
+                            (restitution-mask (w> (wcref floats base :restitution) zero)))
+            (vlet* ((zero (wzero))
+                    ((spec-bias v2)     ; x: point 1, y: point 2
+                     (vlet* (((da body-delta) (wgather-deltas states indices ia))
+                             ((db body-delta) (wgather-deltas states indices ib))
+                             ((dp v2) (v2- (values db.dpx db.dpy) (values da.dpx da.dpy))))
+                       (macrolet ((spec-bias (a b sep)
+                                    `(vlet* (((rs-a v2) (rot-rotate (values da.qc da.qs) (wcv2-ref floats base ,a)))
+                                             ((rs-b v2) (rot-rotate (values db.qc db.qs) (wcv2-ref floats base ,b)))
+                                             ((ds v2) (v2+ dp (v2- rs-b rs-a)))
+                                             (s (f+ (v2-dot normal ds) (wcref floats base ,sep))))
+                                       (fmax zero (f* s (wsplat-aref splats 0))))))
+                         (values (spec-bias :anchor-a1-x :anchor-b1-x :base-separation1)
+                                 (spec-bias :anchor-a2-x :anchor-b2-x :base-separation2)))))
+                    ((ba body-velocity) (wgather-velocities states indices ia))
+                    ((bb body-velocity) (wgather-velocities states indices ib)))
+              (macrolet ((restitution-point (a b nm ni tni rv ri spec-bias)
+                           `(vlet* ((normal-mass (if propagate
+                                                     (wcref floats base ,nm)
+                                                     (wblend zero (wcref floats base ,nm) restitution-mask)))
+                                    ((ra v2) (wcv2-ref floats base ,a))
+                                    ((rb v2) (wcv2-ref floats base ,b))
+                                    (compression-impulse (f- (wcref floats base ,tni) (wcref floats base ,ri)))
+                                    (armed (wand (wand restitution-mask
+                                                       (w< (wcref floats base ,rv) (wsplat-aref splats 1)))
+                                                 (w> compression-impulse zero)))
+                                    (velocity-bias (wblend ,spec-bias
+                                                           (f* (wcref floats base :restitution) (wcref floats base ,rv))
+                                                           armed))
+                                    (dvx (f- (f- bb.vx (f* bb.w rb.y)) (f- ba.vx (f* ba.w ra.y))))
+                                    (dvy (f- (f+ bb.vy (f* bb.w rb.x)) (f+ ba.vy (f* ba.w ra.x))))
+                                    (vn (f+ (f* dvx (wcref floats base :normal-x)) (f* dvy (wcref floats base :normal-y))))
+                                    (neg-impulse (f* normal-mass (f+ vn velocity-bias)))
+                                    (new-impulse (fmax (f- (wcref floats base ,ni) neg-impulse) zero))
+                                    (impulse (f- new-impulse (wcref floats base ,ni)))
+                                    (approach-impulse (fmin (fmax (fneg (f* normal-mass vn)) zero)
+                                                            (fmax impulse zero)))
+                                    (allowance (f- (f* (wcref floats base :restitution)
+                                                       (f+ compression-impulse approach-impulse))
+                                                   (wcref floats base ,ri)))
+                                    (max-impulse (f+ approach-impulse (fmax allowance zero))))
+                              (setf impulse (wblend impulse (fmin impulse max-impulse) armed))
+                              (setf (wcref floats base ,ni) (f+ (wcref floats base ,ni) impulse)
+                                    (wcref floats base ,ri) (f+ (wcref floats base ,ri) (f- impulse approach-impulse))
+                                    (wcref floats base ,tni) (f+ (wcref floats base ,tni) impulse))
+                              (vlet* ((px (f* impulse (wcref floats base :normal-x)))
+                                      (py (f* impulse (wcref floats base :normal-y)))
+                                      ((ra v2) (wcv2-ref floats base ,a))
+                                      ((rb v2) (wcv2-ref floats base ,b)))
+                                (setf ba.vx (wmul-sub ba.vx (wcref floats base :inv-mass-a) px)
+                                      ba.vy (wmul-sub ba.vy (wcref floats base :inv-mass-a) py)
+                                      ba.w (wmul-sub ba.w (wcref floats base :inv-i-a)
+                                                     (f- (f* ra.x py) (f* ra.y px)))
+                                      bb.vx (wmul-add bb.vx (wcref floats base :inv-mass-b) px)
+                                      bb.vy (wmul-add bb.vy (wcref floats base :inv-mass-b) py)
+                                      bb.w (wmul-add bb.w (wcref floats base :inv-i-b)
+                                                     (f- (f* rb.x py) (f* rb.y px))))))))
+                (restitution-point :anchor-a1-x :anchor-b1-x :normal-mass1 :normal-impulse1
+                                   :total-normal-impulse1 :relative-velocity1 :restitution-impulse1 spec-bias.x)
+                (restitution-point :anchor-a2-x :anchor-b2-x :normal-mass2 :normal-impulse2
+                                   :total-normal-impulse2 :relative-velocity2 :restitution-impulse2 spec-bias.y))
+              (wscatter-bodies states indices ia ba)
+              (wscatter-bodies states indices ib bb))))))
     nil))
 
 ;;; ======================================================================
@@ -833,20 +793,22 @@ events in the worker's task context. Scalar code only."
                 (first-contact (* (wlanes) (- wide-index color-wide-start))))
             (declare (type index base) (type fixnum first-contact))
             (dotimes (lane (wlanes))
-              (let ((contact-index (+ first-contact lane)))
+              (let ((contact-index (+ first-contact lane))
+                    (bl (+ base lane)))
+                (declare (type index bl))
                 (when (>= contact-index color-contact-count)
                   (return))
                 (let* ((contact-sim (contact-sim-array-ref sims contact-index))
                        (m (contact-sim-manifold contact-sim))
                        (p1 (manifold-point1 m))
                        (p2 (manifold-point2 m)))
-                  (setf (manifold-rolling-impulse m) (%csw-lane floats base :rolling-impulse lane)
-                        (manifold-point-normal-impulse p1) (%csw-lane floats base :normal-impulse1 lane)
-                        (manifold-point-tangent-impulse p1) (%csw-lane floats base :tangent-impulse1 lane)
-                        (manifold-point-total-normal-impulse p1) (%csw-lane floats base :total-normal-impulse1 lane)
-                        (manifold-point-normal-impulse p2) (%csw-lane floats base :normal-impulse2 lane)
-                        (manifold-point-tangent-impulse p2) (%csw-lane floats base :tangent-impulse2 lane)
-                        (manifold-point-total-normal-impulse p2) (%csw-lane floats base :total-normal-impulse2 lane))
+                  (setf (manifold-rolling-impulse m) (%csw-lane floats bl :rolling-impulse)
+                        (manifold-point-normal-impulse p1) (%csw-lane floats bl :normal-impulse1)
+                        (manifold-point-tangent-impulse p1) (%csw-lane floats bl :tangent-impulse1)
+                        (manifold-point-total-normal-impulse p1) (%csw-lane floats bl :total-normal-impulse1)
+                        (manifold-point-normal-impulse p2) (%csw-lane floats bl :normal-impulse2)
+                        (manifold-point-tangent-impulse p2) (%csw-lane floats bl :tangent-impulse2)
+                        (manifold-point-total-normal-impulse p2) (%csw-lane floats bl :total-normal-impulse2))
                   ;; Check for hit events to speed up serial processing later in the step
                   (when (/= 0 (logand (contact-sim-sim-flags contact-sim) +sim-enable-hit-event+))
                     (dotimes (k (manifold-point-count m))
