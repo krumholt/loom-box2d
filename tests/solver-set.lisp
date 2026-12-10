@@ -602,7 +602,7 @@ refresh-body-contact-indices)."
 
 (defparameter *scene-api*
   '("create-world" "destroy-world" "create-body" "destroy-body" "body-set-awake"
-    "create-polygon-shape" "create-revolute-joint" "world-step")
+    "create-polygon-shape" "create-revolute-joint" "world-step" "begin-solve")
   "Contract names (box2d.h) the scenes need.")
 
 (defvar *scene-golden* nil "The records of solver-set-scenes.sexp not consumed yet.")

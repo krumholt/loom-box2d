@@ -333,7 +333,7 @@ of both bodies' joint lists as b2CreateJointInternal does."
 ;;; the body bookkeeping and every getter after each call. Needs the whole world.
 
 (defparameter *body-api-needs*
-  '(create-world destroy-world get-world-from-id get-world get-world-locked world-step
+  '(create-world destroy-world get-world-from-id get-world get-world-locked world-step begin-solve
     create-polygon-shape create-circle-shape create-revolute-joint
     compute-shape-mass compute-shape-extent compute-fat-shape-aabb create-shape-proxy
     destroy-shape-proxy create-island destroy-island link-joint unlink-joint
