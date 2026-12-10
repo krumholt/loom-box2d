@@ -13,7 +13,11 @@
                (:file "geometry")         ; geometry.c
                (:file "hull")             ; hull.c
                (:file "distance")         ; distance.c
-               (:file "dynamic-tree"))    ; dynamic_tree.c
+               (:file "dynamic-tree")     ; dynamic_tree.c
+               ;; --- stage 2a
+               (:file "manifold")         ; manifold.c
+               (:file "types")            ; types.h, id.h, types.c: defs, ids, events
+               (:file "world-types"))     ; internal structs of body.h ... physics_world.h
   :in-order-to ((asdf:test-op (asdf:test-op #:loom-box2d/test))))
 
 (asdf:defsystem #:loom-box2d/test
@@ -26,5 +30,8 @@
                (:file "geometry")
                (:file "hull")
                (:file "distance")
-               (:file "dynamic-tree"))
+               (:file "dynamic-tree")
+               (:file "manifold")
+               (:file "types")
+               (:file "world-types"))
   :perform (asdf:test-op (op c) (uiop:symbol-call '#:loom-box2d/test '#:run)))

@@ -59,6 +59,23 @@ are double and `c s` single; use loom-math's `pos-*` and `wxf-*` operators.
   `snapshot.c`), the C allocator and arena (`core.c` allocation,
   `arena_allocator.c`), `timer.c` profiling, and debug drawing.
 
+## Lessons from earlier stages
+
+- Growable arrays, "by value" semantics and struct copiers: read the header of
+  `src/containers.lisp` before storing structs in arrays.
+- Struct constructors are inline, so `(let ((x (make-foo))) (declare
+  (dynamic-extent x)) …)` is a stack allocation. Use it for scratch objects.
+- Do not name a struct slot `p` (accessor `foo-p` is the type predicate).
+- A `declaim inline` function that uses `vlet*`/`defvfun` cannot be inlined
+  into another package (the test package!). Keep such functions out of line or
+  make them macros.
+- `scripts/golden.sh` inside a worktree: set
+  `LOOM_BOX2D_REFERENCE=/home/twk/Projects/loom-math/reference/box2d`.
+- The dynamic tree in this box2d revision is the new paired-node tree; see the
+  header of `src/dynamic-tree.lisp`. Its AABBs are a flat float array in
+  loom-math's `wide-aabb` layout.
+- `+flt-epsilon+` and `+flt-max+` are in `src/geometry.lisp`.
+
 ## Testing
 
 - `tests/golden/NAME.c` is a C program that calls the real box2d on generated
@@ -81,8 +98,9 @@ are double and `c s` single; use loom-math's `pos-*` and `wxf-*` operators.
 | stage | files | status |
 |---|---|---|
 | 0 | `core`, `collision-types` | done |
-| 1 | `containers`, `geometry` + `hull`, `distance`, `dynamic-tree` | in progress |
-| 2 | `manifold`, ids and core data (`body`, `shape`, `contact`, `joint` structs), `broad-phase`, `constraint-graph`, `solver-set`, `island` | |
+| 1 | `containers`, `geometry` + `hull`, `distance`, `dynamic-tree` | done |
+| 2a | `manifold`; `types` (public defs, ids, events) and `world-types` (every internal struct: body, shape, contact, joint, solver set, island, graph, broad phase, world) | in progress |
+| 2b | `broad-phase`, `constraint-graph`, `solver-set`, `island`, `contact`, `shape`, `body` | |
 | 3 | `contact-solver` (scalar and wide), joints, `solver`, `world`, `sensor`, `mover` | |
 | 4 | determinism tests against box2d on whole scenes; benchmarks against C | |
 
