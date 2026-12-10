@@ -128,6 +128,10 @@ awake), linked at the head of both bodies' contact lists. Returns its id."
               (contact-sim-inv-mass-b sim) 0f0 (contact-sim-inv-i-b sim) 0f0
               (contact-sim-friction sim) (float contact-id 1f0))
         (reset-manifold (contact-sim-manifold sim))))
+    ;; b2CreateContact adds the shape pair to the broad-phase pair set; there
+    ;; are no shapes here, so a key unique to the contact (never 0, the empty
+    ;; key) keeps b2ValidateSolverSets' pair count check true in debug builds.
+    (add-key (broad-phase-pair-set (world-broad-phase w)) (shape-pair-key contact-id (1+ contact-id)))
     contact-id))
 
 (defun mini-remove-non-touching-contact (w set-index local-index)

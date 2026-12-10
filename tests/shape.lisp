@@ -500,6 +500,8 @@ printed by tests/golden/shape-math.c."
             (emit (list* :chain :loop (chain-get-segment-count loop-chain) n
                          (loop for i below n collect (%shape-id-list (aref segs i)))))
             (emit (%shape-world-getters :loop-segment (aref segs 1))))
+          ;; s3 has no updateBodyMass; box2d asserts a clean mass in the step
+          (%api body-update-mass-from-shapes body-a)
           (%api world-step world-id (/ 1f0 60f0) 4)
           (emit (%shape-world-dump world :stepped))
           (emit (%shape-world-contacts :stepped s6))

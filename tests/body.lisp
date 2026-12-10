@@ -18,6 +18,8 @@
          (set (solver-set-array-ref (world-solver-sets world) set-index))
          (sim (reset-body-sim (loom-box2d::body-sim-array-emplace (solver-set-body-sims set)))))
     (assert (= id (body-id-of body world)))
+    ;; the id from the pool, as b2CreateBody (the validators count it)
+    (assert (= id (loom-box2d::alloc-id (loom-box2d::world-body-id-pool world))))
     (setf (loom-box2d::body-sim-body-id sim) id)
     (when (= set-index +awake-set+)
       (let ((i (loom-box2d::body-state-array-emplace (solver-set-body-states set))))

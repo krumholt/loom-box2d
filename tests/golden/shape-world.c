@@ -470,6 +470,10 @@ int main( void )
 		getters( "loop-segment", segs[1] );
 	}
 
+	// s3 was created without updateBodyMass: the step asserts the mass is
+	// not dirty (b2FinalizeBodiesTask), so apply it first.
+	b2Body_UpdateMassFromShapes( bodyA );
+
 	// One step: proxies move, pairs and sensor overlaps are found.
 	b2World_Step( worldId, 1.0f / 60.0f, 4 );
 	dump( world, "stepped" );

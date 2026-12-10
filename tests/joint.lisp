@@ -258,6 +258,12 @@ world id replaced by :WORLD (see %JOINT-GETTERS)."
   world-id)
 
 (deftest joint-golden
+  ;; joint.c creates a prismatic joint with swapped limits on purpose (box2d's
+  ;; release behaviour): b2CreatePrismaticJoint asserts lower <= upper, in C as
+  ;; here, so the replay cannot run in a debug build.
+  (when (debug-build-p)
+    (format t "~&SKIP joint-golden: invalid joint defs by design (debug build)~%")
+    (return-from joint-golden))
   (let ((records (read-golden "joint"))
         (bodies (make-array 0 :adjustable t :fill-pointer t))
         (joints (make-array 0 :adjustable t :fill-pointer t))
@@ -428,19 +434,21 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
              (is (eq (get-joint-sim-check-type j :filter)
                      (get-joint-sim (get-world-from-id world-id)
                                     (get-joint-full-id (get-world-from-id world-id) j))))
-             ;; invalid input is rejected
-             (joint-set-constraint-tuning j -1f0 1f0)
-             (is= (values 60f0 2f0) (joint-get-constraint-tuning j))
-             (joint-set-force-threshold j -1f0)
-             (is= +flt-max+ (joint-get-force-threshold j))
-             ;; a locked world refuses creation and lookups
-             (let ((w (get-world-from-id world-id)))
-               (setf (b2::world-locked w) t)
-               (is= +null-joint-id+ (create-filter-joint world-id def))
-               (is (null (get-joint-sim-check-type j :filter)))
-               (destroy-joint j)
-               (is (joint-is-valid j))
-               (setf (b2::world-locked w) nil))
+             ;; invalid input is rejected (B2_CHECK_INPUT and the locked-world
+             ;; checks assert first: release behaviour, not in a debug build)
+             (unless (debug-build-p)
+               (joint-set-constraint-tuning j -1f0 1f0)
+               (is= (values 60f0 2f0) (joint-get-constraint-tuning j))
+               (joint-set-force-threshold j -1f0)
+               (is= +flt-max+ (joint-get-force-threshold j))
+               ;; a locked world refuses creation and lookups
+               (let ((w (get-world-from-id world-id)))
+                 (setf (b2::world-locked w) t)
+                 (is= +null-joint-id+ (create-filter-joint world-id def))
+                 (is (null (get-joint-sim-check-type j :filter)))
+                 (destroy-joint j)
+                 (is (joint-is-valid j))
+                 (setf (b2::world-locked w) nil)))
              (destroy-joint j)
              (is (not (joint-is-valid j)))
              ;; the slot and id are reused with the next generation
@@ -448,8 +456,9 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
                (is= (joint-id-index1 j) (joint-id-index1 j2))
                (is= (1+ (joint-id-generation j)) (joint-id-generation j2)))
              ;; an invalid def is rejected
-             (setf (joint-def-constraint-hertz def) -1f0)
-             (is= +null-joint-id+ (create-filter-joint world-id def))))
+             (unless (debug-build-p)
+               (setf (joint-def-constraint-hertz def) -1f0)
+               (is= +null-joint-id+ (create-filter-joint world-id def)))))
       (destroy-world world-id))))
 
 ;;; ------------------------------------------------------------ golden: a stepped scene

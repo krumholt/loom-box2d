@@ -232,13 +232,15 @@ the first differing key."
           (is (eq f2 (world-custom-filter-fcn world)))
           (is (eq f2 (world-pre-solve-fcn world)))
           (is (null (world-pre-continuous-fcn world)))
-          ;; a locked world ignores setters and reports 0 workers
-          (setf (world-locked world) t)
-          (world-set-friction-callback w0 nil)
-          (is (eq f1 (world-friction-callback world)))
-          (is (= 0 (world-get-worker-count w0)))
-          (is (null (world-get-body-events w0)))
-          (setf (world-locked world) nil)
+          ;; a locked world ignores setters and reports 0 workers (box2d
+          ;; asserts world->locked == false first: release behaviour only)
+          (unless (debug-build-p)
+            (setf (world-locked world) t)
+            (world-set-friction-callback w0 nil)
+            (is (eq f1 (world-friction-callback world)))
+            (is (= 0 (world-get-worker-count w0)))
+            (is (null (world-get-body-events w0)))
+            (setf (world-locked world) nil))
           ;; event getters on a new world: empty arrays, end events from buffer 1
           (is (= 0 (body-move-event-array-count (world-get-body-events w0))))
           (is (eq (svref (world-contact-end-events world) 1)

@@ -51,6 +51,26 @@
     (task-context-array-resize-and-set-zero (world-task-contexts world) 1)
     world))
 
+(defun %csw-body-for (world encoded)
+  "The id of a body of WORLD whose b2EncodeBodySimIndex is ENCODED, made if needed."
+  (let ((bodies (world-bodies world)))
+    (or (loop for i below (body-array-count bodies)
+              when (= encoded (encode-body-sim-index (body-array-ref bodies i))) return i)
+        (let ((body (body-array-emplace bodies)))
+          (multiple-value-bind (set local)
+              (cond ((>= encoded 0) (values +awake-set+ encoded))
+                    ((= encoded +null-index+) (values +disabled-set+ 0))
+                    (t (values +static-set+ (- (+ encoded 2)))))
+            (setf (body-set-index body) set (body-local-index body) local))
+          (1- (body-array-count bodies))))))
+
+(defun %csw-validation-bodies (world sim)
+  "Debug builds only: the program has no bodies, but box2d's B2_ENABLE_VALIDATION
+check in prepare looks up the contact's bodies and compares their encoded sim
+index. Give SIM body ids of bodies that encode as its sim indices."
+  (setf (contact-sim-body-id-a sim) (%csw-body-for world (contact-sim-encoded-body-sim-a sim))
+        (contact-sim-body-id-b sim) (%csw-body-for world (contact-sim-encoded-body-sim-b sim))))
+
 (defun %csw-fill-sim (sim ints)
   (macrolet ((f () `(%csw-f (pop ints))) (i () `(pop ints)))
     (setf (contact-sim-contact-id sim) (i)
@@ -110,7 +130,9 @@ for contacts). Returns the wide constraint count."
           for sims = (graph-color-contact-sims (graph-color graph ci))
           do (contact-sim-array-clear sims)
              (dolist (ints contacts)
-               (%csw-fill-sim (contact-sim-array-emplace sims) (copy-list ints))))
+               (let ((sim (contact-sim-array-emplace sims)))
+                 (%csw-fill-sim sim (copy-list ints))
+                 (when (debug-build-p) (%csw-validation-bodies world sim)))))
     (set-bit-count-and-clear (task-context-hit-event-bit-set tc) 1024)
     (setf (task-context-has-hit-events tc) nil
           (step-context-any-restitution ctx) 0)

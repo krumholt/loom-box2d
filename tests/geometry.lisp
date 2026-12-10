@@ -88,6 +88,10 @@
 
 ;;; ---------------------------------------------------------- golden tests
 
+(defun valid-golden-hull-p (hull)
+  "False for a hull B2_ASSERT would reject, in a debug build only."
+  (or (not (debug-build-p)) (validate-hull hull)))
+
 (deftest geometry-golden
   (with-ieee-arithmetic ()
     (let ((hull (make-hull))
@@ -101,22 +105,27 @@
       (dolist (form (read-golden "geometry"))
         (setf (gethash (first form) seen) t)
         (ecase (first form)
+          ;; The golden includes bad hulls (fewer than 3 points), which box2d
+          ;; built without assertions turns into a 0.5 square; with assertions
+          ;; (debug build) B2_ASSERT( b2ValidateHull( hull ) ) rejects them, in
+          ;; C as here, so they are skipped then.
           (:make-polygon
            (destructuring-bind (h radius expected) (rest form)
-             (is-list= expected
-                       (polygon-list (make-polygon-from-hull (hull-from-list h hull) radius
-                                                             (scratch-polygon))))))
+             (when (valid-golden-hull-p (hull-from-list h hull))
+               (is-list= expected
+                         (polygon-list (make-polygon-from-hull hull radius (scratch-polygon)))))))
           (:make-offset-polygon
            (destructuring-bind (h px py c s expected) (rest form)
-             (is-list= expected
-                       (polygon-list (make-offset-polygon (hull-from-list h hull) (v2 px py)
-                                                          (rot c s) (scratch-polygon))))))
+             (when (valid-golden-hull-p (hull-from-list h hull))
+               (is-list= expected
+                         (polygon-list (make-offset-polygon hull (v2 px py) (rot c s)
+                                                            (scratch-polygon)))))))
           (:make-offset-rounded-polygon
            (destructuring-bind (h px py c s radius expected) (rest form)
-             (is-list= expected
-                       (polygon-list (make-offset-rounded-polygon (hull-from-list h hull) (v2 px py)
-                                                                  (rot c s) radius
-                                                                  (scratch-polygon))))))
+             (when (valid-golden-hull-p (hull-from-list h hull))
+               (is-list= expected
+                         (polygon-list (make-offset-rounded-polygon hull (v2 px py) (rot c s) radius
+                                                                    (scratch-polygon)))))))
           (:make-box
            (destructuring-bind (hw hh expected) (rest form)
              (is-list= expected (polygon-list (make-box hw hh (scratch-polygon))))))
