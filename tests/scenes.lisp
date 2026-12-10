@@ -18,6 +18,9 @@
 ;;;;   (run-scene "pyramid" :steps 10 :validate nil)
 ;;;;   (scene-names)                           ; the available scenes
 ;;;; :VALIDATE (default T) runs box2d's world validators after every step.
+;;;; :WORKERS (default: the golden world def's, i.e. 1) steps on that many
+;;;; workers (box2d's built-in scheduler); :SSE2 T forces the 4-wide solver.
+;;;; box2d's results do not depend on either, so the same golden applies.
 
 (in-package #:loom-box2d/test)
 
@@ -197,10 +200,11 @@ sub-objects (filled in place)."
 
 ;;; ------------------------------------------------------------ replay
 
-(defun run-scene (name &key steps (validate t) (report t))
+(defun run-scene (name &key steps (validate t) (report t) workers sse2)
   "Build scene NAME from scenes.sexp, step it and compare every frame with C.
 Returns T when all frames match; otherwise reports the first divergence (when
-REPORT) and returns NIL and the step. STEPS limits the number of steps."
+REPORT) and returns NIL and the step. STEPS limits the number of steps.
+WORKERS sets the world def's worker count, SSE2 forces the 4-wide solver."
   (let* ((scene (find-scene name))
          (frames (getf scene :frames))
          (bodies (coerce (getf scene :bodies) 'simple-vector))
@@ -211,7 +215,12 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
          (last-step (min (getf scene :steps) (or steps most-positive-fixnum)))
          (previous nil))
     (with-fresh-worlds
-      (let ((world-id (create-world (scene-world-def (getf scene :world-def)))))
+      (let ((world-id (create-world (let ((def (scene-world-def (getf scene :world-def))))
+                                      (when workers
+                                        (setf (world-def-worker-count def) workers))
+                                      def))))
+        (when sse2
+          (world-enable-sse2-fallback world-id t))
         (flet ((create-bodies-at (step)
                  (dotimes (i (length bodies))
                    (when (= step (getf (svref bodies i) :at-step))
@@ -219,7 +228,8 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
                            (aref created i) t))))
                (fail (step message)
                  (when report
-                   (format t "~&FAIL scene ~s step ~d: ~a~%" name step message)
+                   (format t "~&FAIL scene ~s~@[ (~d workers)~]~:[~; (SSE2)~] step ~d: ~a~%"
+                           name workers sse2 step message)
                    (when previous
                      (format t "       (frame ~d matched; rerun with (run-scene ~s :steps ~d))~%"
                              (1- step) name step)))
@@ -259,6 +269,17 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
 
 (deftest scenes
   (run-scenes nil))
+
+(deftest scenes-worker-counts
+  ;; box2d's results are identical for any worker count: every scene, on 1, 2,
+  ;; 4, 6 and 12 workers (the built-in scheduler's threads), at both SIMD
+  ;; widths, matches the same golden bit for bit.
+  (dolist (sse2 '(nil t))
+    (dolist (workers '(1 2 4 6 12))
+      (dolist (name (scene-names))
+        (incf *checks*)
+        (unless (run-scene name :workers workers :sse2 sse2 :validate (= workers 6))
+          (incf *failures*))))))
 
 (deftest scenes-joints
   (run-scenes t))

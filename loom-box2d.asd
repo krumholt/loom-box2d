@@ -27,6 +27,7 @@
                (:file "shape")
                (:file "contact")
                (:file "body")
+               (:file "scheduler")        ; scheduler.c: the built-in worker threads
                (:file "world")            ; physics_world.c without queries
                ;; --- stage 3
                (:file "joint")

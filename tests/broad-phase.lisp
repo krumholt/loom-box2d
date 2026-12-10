@@ -5,11 +5,26 @@
 ;;; ------------------------------------------------------------ helpers
 
 (defun bp-world ()
-  "A bare world for broad-phase tests: a fresh broad-phase and one worker context."
+  "A bare world for broad-phase tests: a fresh broad-phase, one worker context
+and the serial task fallback."
   (let ((w (make-world)))
     (create-broad-phase (world-broad-phase w) (make-capacity))
     (task-context-array-emplace (world-task-contexts w))
+    (setf (world-enqueue-task-fcn w) #'loom-box2d::%default-add-task-fcn
+          (world-finish-task-fcn w) #'loom-box2d::%default-finish-task-fcn
+          (world-step-driver w) (loom-box2d::%make-driver-for w)
+          (step-context-world (world-step-context w)) w)
     w))
+
+(defun bp-staged (world function)
+  "Call FUNCTION (BEGIN-PAIRS or STAGE-SELF-PAIRS) on WORLD and run the tasks it
+staged, as the step driver does; returns FUNCTION's value."
+  (let ((driver (loom-box2d::%driver world)))
+    (loom-box2d::reset-task-batch (world-step-context world))
+    (setf (loom-box2d::step-driver-use-finish driver) t)
+    (prog1 (funcall function world)
+      (when (> (loom-box2d::step-driver-batch-task-count driver) 0)
+        (loom-box2d::run-task-batch world driver)))))
 
 (defun bp-pair-keys (world)
   "Worker 0's pair keys as a list."
@@ -63,7 +78,7 @@ filtering replaced by accept-all and compare with a golden (pairs ...) form."
   (let* ((bp (world-broad-phase world))
          (cc (broad-phase-cross-context bp))
          (loom-box2d::*candidate-filter* (constantly t))
-         (need (begin-pairs world)))
+         (need (bp-staged world #'begin-pairs)))
     (is= (first expected) need)
     (when need
       (destructuring-bind (siblings static-count seeds cross all sorted) (rest expected)
@@ -76,10 +91,12 @@ filtering replaced by accept-all and compare with a golden (pairs ...) form."
                       (loop for i below (cross-context-cross-move-count cc)
                             collect (list (aref s (* 2 i)) (aref s (+ (* 2 i) 1))))))
         (check-list 'cross-pairs cross (bp-pair-keys world))
-        (stage-self-pairs world)
+        (bp-staged world #'stage-self-pairs)
         (check-list 'self-pairs all (bp-pair-keys world))
         (loom-box2d::%end-pairs-sort world)
         (check-list 'sorted-pairs sorted (bp-pair-keys world))
+        ;; the deferred task of b2EndPairs
+        (loom-box2d::%update-trees-task world)
         ;; validation passes after the rebuild
         (validate-broadphase bp)))))
 
@@ -127,9 +144,10 @@ filtering replaced by accept-all and compare with a golden (pairs ...) form."
                         (let ((x (* 30f0 (/ (float (ash seed -8) 1f0) 16777216f0))))
                           (broad-phase-move-proxy bp (aref keys i) (aabb x x (+ x 1.5f0) (+ x 1.2f0))))))
              (clear-set (broad-phase-pair-set bp))
-             (begin-pairs world)
-             (stage-self-pairs world)
-             (loom-box2d::%end-pairs-sort world)))
+             (when (bp-staged world #'begin-pairs)
+               (bp-staged world #'stage-self-pairs)
+               (loom-box2d::%end-pairs-sort world)
+               (loom-box2d::%update-trees-task world))))
       (dotimes (i 4) (cycle))
       (is-non-consing (:iterations 4096 :name cycle) (cycle))
       (is (> (length (bp-pair-keys world)) 100)))))

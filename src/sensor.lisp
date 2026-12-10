@@ -4,8 +4,9 @@
 ;;;;
 ;;;; Each sensor keeps two overlap lists (OVERLAPS1 the previous step's,
 ;;;; OVERLAPS2 this step's) of visitors (shape id, generation), sorted by
-;;;; shape id. BEGIN-SENSORS runs the overlap task for every sensor (serially,
-;;;; worker 0) and flags the sensors whose list changed; END-SENSORS walks the
+;;;; shape id. BEGIN-SENSORS stages the overlap task over all sensors (a
+;;;; parallel-for on the world's workers), which flags the sensors whose list
+;;;; changed in the worker's event bits; END-SENSORS ORs them and walks the
 ;;;; flagged sensors in index order and merges the two lists into begin and end
 ;;;; touch events. Continuous sensor hits (solver.c) are appended to a sensor's
 ;;;; HITS and folded into its next overlap list here.
@@ -228,7 +229,7 @@ functions or macros. The same sequence of comparisons and swaps as the C macro."
 ;;; ------------------------------------------------------------ begin / end
 
 (defun begin-sensors (world)
-  "b2BeginSensors: recompute all sensor overlaps (the parallel-for run serially)."
+  "b2BeginSensors: stage the recomputation of all sensor overlaps."
   (declare (type world world))
   (let ((sensor-count (sensor-array-count (world-sensors world))))
     (when (= sensor-count 0)
@@ -239,8 +240,12 @@ functions or macros. The same sequence of comparisons and swaps as the C macro."
        (sensor-task-context-event-bits (sensor-task-context-array-ref (world-sensor-task-contexts world) i))
        sensor-count))
     ;; Parallel-for sensors overlaps
-    (%parallel-for (start end worker-index) (world sensor-count 16)
-      (%sensor-task start end worker-index world))
+    (let ((min-range 16)
+          (callback (or (world-sensor-callback world)
+                        (setf (world-sensor-callback world)
+                              (lambda (start end worker-index)
+                                (%sensor-task start end worker-index world))))))
+      (stage-parallel-for world :sensors callback sensor-count min-range))
     nil))
 
 (defun end-sensors (world)

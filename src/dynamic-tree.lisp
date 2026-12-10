@@ -1321,26 +1321,44 @@ and all its ancestors."
                    index (aref parents index))))
   nil)
 
+(declaim (inline %atomic-fetch-or-flags))
+(defun %atomic-fetch-or-flags (flags index bits)
+  "b2AtomicFetchOrU32 on FLAGS[INDEX]: OR BITS in atomically (a compare-and-swap
+loop on the element's 32 bits); returns the previous value."
+  (declare (type node-flags flags) (type node-index index) (type (unsigned-byte 32) bits))
+  (sb-sys:with-pinned-objects (flags)
+    (let ((sap (sb-sys:vector-sap flags))
+          (offset (* 4 index)))
+      (loop
+        (let* ((old (sb-sys:sap-ref-32 sap offset))
+               (previous (sb-ext:compare-and-swap (sb-sys:sap-ref-32 sap offset) old (logior old bits))))
+          (when (= previous old)
+            (return previous)))))))
+
 (defvfun dynamic-tree-mark-proxy-moved (tree proxy-id (box aabb single-float))
   "b2DynamicTree_MarkProxyMoved: set the leaf box to BOX and flag the leaf and
-its ancestors as moved, stopping at the first ancestor already flagged.
-Deviation: box2d uses atomics here so solver threads can share the tree; the
-port is single-threaded for now (plain read and OR)."
+its ancestors as moved, stopping at the first ancestor already flagged. Body
+finalization calls this from several workers at once: the leaf is the
+caller's own, the ancestors are flagged with an atomic fetch-or, and a worker
+that finds an ancestor already flagged stops (the other worker continues up)."
   (declare (type dynamic-tree tree) (type i32 proxy-id))
   (let ((a (tree-aabbs tree)) (f (tree-flags tree)) (parents (tree-parents tree))
         (index (aref (tree-proxy-nodes tree) proxy-id)))
     (declare (type node-index index))
     (b2-validate (leaf-flag-p (aref f index)))
     (b2-validate (not (aabb-contains-p (aabb-aref a index) box)))
+    ;; This is not raced since it is the leaf.
     (setf (aabb-aref a index) box
           (aref f index) (logior (aref f index) +moved-node+))
     (setf index (aref parents index))
     (loop until (= index +null-index+)
-          do (when (moved-flag-p (aref f index))
+          do ;; Read first to avoid the fetch-or if possible.
+             (when (moved-flag-p (aref f index))
+               (return))
+             (when (moved-flag-p (%atomic-fetch-or-flags f index +moved-node+))
                ;; Ancestor already visited.
                (return))
-             (setf (aref f index) (logior (aref f index) +moved-node+)
-                   index (aref parents index))))
+             (setf index (aref parents index))))
   nil)
 
 (defun dynamic-tree-clear-moved (tree)

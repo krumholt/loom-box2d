@@ -1234,7 +1234,14 @@ MOVED-SIBLINGS is scratch (box2d: arena), grown as needed, never shrunk."
          :type (simple-vector #.+body-type-count+))
   (moved-siblings (make-array 0 :element-type 'i32) :type s32-array)
   (cross-context (make-cross-context) :type cross-context)
-  (pair-set (create-set 32) :type hash-set))
+  (pair-set (create-set 32) :type hash-set)
+  ;; the test hook *CANDIDATE-FILTER* (broad-phase.lisp), read by BEGIN-PAIRS
+  ;; on the stepping thread so that worker threads see it too
+  (candidate-filter nil :type (or null function))
+  ;; the pair and tree rebuild task closures (broad-phase.lisp), made on first use
+  (cross-pairs-callback nil :type (or null function))
+  (self-pairs-callback nil :type (or null function))
+  (update-trees-fcn nil :type (or null function)))
 
 (declaim (inline broad-phase-tree))
 (defun broad-phase-tree (broad-phase body-type)
@@ -1282,8 +1289,10 @@ the slots). A sensor removed by remove-swap keeps its arrays for reuse."
 
 (define-b2-struct task-context
   "b2TaskContext: per worker (WORLD-TASK-CONTEXTS has WORLD-WORKER-COUNT of
-them; single-threaded, worker 0 only). Bit sets are created as in
-b2CreateWorkerContexts."
+them; worker I only touches context I during a parallel stage). Bit sets are
+created as in b2CreateWorkerContexts. CONTINUOUS is the worker's
+b2ContinuousContext scratch (solver.lisp; a C local of b2SolveContinuous),
+made on first use."
   (sensor-hits (make-sensor-hit-array 8) :type sensor-hit-array)
   (pair-keys (make-u64-array) :type u64-array)
   (contact-state-bit-set (create-bit-set 1024) :type bit-set)
@@ -1294,7 +1303,8 @@ b2CreateWorkerContexts."
   (awake-island-bit-set (create-bit-set 256) :type bit-set)
   (split-sleep-time 0f0 :type single-float)
   (split-island-id +null-index+ :type i32)
-  (recycled-contact-count 0 :type i32))
+  (recycled-contact-count 0 :type i32)
+  (continuous nil :type t))
 
 (define-copier copy-task-context-into task-context)
 (define-array-type task-context-array :element-type task-context :constructor make-task-context
@@ -1491,6 +1501,17 @@ buffers, selected by END-EVENT-ARRAY-INDEX."
   (finish-task-fcn nil :type (or null function))
   (user-task-context nil :type t)
   (step-context (make-step-context) :type step-context)
+  ;; port-side per-world state (see the slot users): task.c's STEP-DRIVER
+  ;; (world.lisp), the built-in SCHEDULER (scheduler.lisp, made on the first
+  ;; step when USE-SCHEDULER), the solver's preallocated task closures
+  ;; (solver.lisp), b2SplitIsland's scratch (island.lisp) and the sensor
+  ;; overlap task closure (sensor.lisp)
+  (step-driver nil :type t)
+  (use-scheduler nil :type boolean)
+  (scheduler nil :type t)
+  (solver-scratch nil :type t)
+  (split-scratch nil :type t)
+  (sensor-callback nil :type (or null function))
   (user-data nil :type t)
   (inv-h 0f0 :type single-float)
   (inv-dt 0f0 :type single-float)

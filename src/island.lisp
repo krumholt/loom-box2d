@@ -313,16 +313,24 @@ or disabled), and count the removal for a later split."
   (component-joint-counts (make-array 0 :element-type 'i32) :type %i32-vector)
   (island-ids (make-array 0 :element-type 'i32) :type %i32-vector))
 
-(sb-ext:define-load-time-global **split-scratch** (make-%split-scratch))
-(declaim (type %split-scratch **split-scratch**))
+(declaim (inline %split-scratch))
+(defun %split-scratch (world)
+  "WORLD's split scratch (its SPLIT-SCRATCH slot), made on first use. Per
+world, so that worlds stepping on different threads do not share it; within a
+step only the island split task uses it."
+  (declare (type world world))
+  (the %split-scratch
+       (or (world-split-scratch world)
+           (setf (world-split-scratch world) (make-%split-scratch)))))
 
 (defmacro %scratch (accessor n)
-  "The scratch vector ACCESSOR of **SPLIT-SCRATCH**, grown to at least N
-elements (contents unspecified, like b2StackAlloc)."
-  `(let ((v (,accessor **split-scratch**)) (n ,n))
+  "The scratch vector ACCESSOR of the split scratch SCRATCH (a variable bound
+in the caller), grown to at least N elements (contents unspecified, like
+b2StackAlloc)."
+  `(let ((v (,accessor scratch)) (n ,n))
      (if (>= (length v) n)
          v
-         (setf (,accessor **split-scratch**)
+         (setf (,accessor scratch)
                (make-array (max n (* 2 (length v))) :element-type 'i32)))))
 
 (declaim (inline island-find-parent))
@@ -373,7 +381,8 @@ base island is destroyed."
     ;; Keep the base island's arrays (box2d detaches them: b2CreateIsland may
     ;; reallocate the island array). The new islands have their own arrays;
     ;; the base island's are cleared when it is destroyed at the end.
-    (let* ((base-bodies (island-bodies base-island))
+    (let* ((scratch (%split-scratch world))
+           (base-bodies (island-bodies base-island))
            (base-contacts (island-contacts base-island))
            (base-joints (island-joints base-island))
            (base-body-count (int-array-count base-bodies))

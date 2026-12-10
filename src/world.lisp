@@ -134,7 +134,7 @@
   (if world (world-generation world) 0))
 
 ;;; ======================================================================
-;;; task.c, serially (see the file header)
+;;; task.c (see the file header)
 
 (defstruct (step-driver (:constructor %make-step-driver) (:copier nil))
   "The task state box2d keeps in b2StepContext (task.h) and in the local
@@ -144,7 +144,8 @@ A task is either a plain function (TASK-FCNS, worker -1) or a parallel-for
 trampoline for worker TASK-WORKERS[I] over the shared range below. The
 TASK-RUNNERS are preallocated closures running slot I (the b2Task fcn handed to
 an enqueue callback); TASKS-FROM-0 / -1 hold the matching b2Task objects for
-the TASK-BATCH view of b2World_BeginStep / ContinueStep."
+the TASK-BATCH view of b2World_BeginStep / ContinueStep. The atomics
+(NEXT-BLOCK, PENDING-COUNT, TREE-PENDING) are words for SB-EXT:ATOMIC-INCF."
   (task-fcns (make-array +step-task-capacity+ :initial-element nil) :type simple-vector)
   (task-workers (make-array +step-task-capacity+ :element-type 'i32 :initial-element -1)
    :type (simple-array i32 (*)))
@@ -160,18 +161,23 @@ the TASK-BATCH view of b2World_BeginStep / ContinueStep."
   (batch-task-count 0 :type i32)
   (task-count 0 :type i32)
   (enqueue-count 0 :type i32)
+  ;; pendingCount / treePending, and their semaphores (only when the world has
+  ;; no finish callback: a user task system without one)
+  (pending-count 0 :type sb-ext:word)
+  (tree-pending 0 :type sb-ext:word)
+  (signal-semaphores nil :type boolean)
+  (batch-semaphore nil :type (or null sb-thread:semaphore))
+  (tree-semaphore nil :type (or null sb-thread:semaphore))
   ;; b2StepDriver (b2World_Step's local)
   (tree-task nil :type t)
   (use-finish nil :type boolean)
   (driver-enqueue-count 0 :type i32)
   ;; b2ParallelForShared
-  (next-block 0 :type i32)
+  (next-block 0 :type sb-ext:word)
   (block-count 0 :type i32)
   (block-size 0 :type i32)
   (item-count 0 :type i32)
   (callback nil :type (or null function))
-  ;; box2d's workerCount, recorded (the port always runs one worker)
-  (requested-worker-count 1 :type i32)
   ;; the narrow-phase parallel-for callback, closed over the step context
   (collide-callback nil :type (or null function))
   ;; b2TaskBatch views for the pull API: tasks from slot 0 and from slot 1
@@ -179,13 +185,10 @@ the TASK-BATCH view of b2World_BeginStep / ContinueStep."
   (tasks-from-1 #() :type simple-vector)
   (task-batch (make-task-batch) :type task-batch))
 
-(defvar *step-drivers* (make-hash-table :test 'eq :weakness :key)
-  "world -> its STEP-DRIVER.")
-
 (declaim (inline %driver))
 (defun %driver (world)
   (declare (type world world))
-  (the step-driver (gethash world *step-drivers*)))
+  (the step-driver (world-step-driver world)))
 
 (defun %make-driver-for (world)
   (let* ((driver (%make-step-driver))
@@ -205,7 +208,8 @@ the TASK-BATCH view of b2World_BeginStep / ContinueStep."
     driver))
 
 (defun %parallel-for-trampoline (driver worker-index)
-  "b2ParallelForTrampoline: claim blocks of the shared range until it is drained."
+  "b2ParallelForTrampoline: claim blocks of the shared range (atomically) until
+it is drained."
   (declare (type step-driver driver) (type i32 worker-index))
   (let ((callback (step-driver-callback driver))
         (block-count (step-driver-block-count driver))
@@ -213,8 +217,8 @@ the TASK-BATCH view of b2World_BeginStep / ContinueStep."
         (item-count (step-driver-item-count driver)))
     (declare (type function callback))
     (loop
-      (let ((block-index (step-driver-next-block driver)))
-        (setf (step-driver-next-block driver) (1+ block-index))
+      (let ((block-index (sb-ext:atomic-incf (step-driver-next-block driver))))
+        (declare (type sb-ext:word block-index))
         (when (>= block-index block-count)
           (return))
         (let* ((start (* block-index block-size))
@@ -222,12 +226,23 @@ the TASK-BATCH view of b2World_BeginStep / ContinueStep."
           (funcall callback start end worker-index))))))
 
 (defun %run-step-task (driver index)
-  "b2RunStepTask without the pending counters (no semaphores serially)."
+  "b2RunStepTask: run task slot INDEX with box2d's float environment (on any
+thread, also a user task system's), then count it down: the deferred tree task
+in TREE-PENDING, the others in PENDING-COUNT, signalling the semaphore at zero
+when the driver waits on semaphores."
   (declare (type step-driver driver) (type fixnum index))
-  (let ((worker (aref (step-driver-task-workers driver) index)))
-    (if (>= worker 0)
-        (%parallel-for-trampoline driver worker)
-        (funcall (the function (svref (step-driver-task-fcns driver) index)))))
+  (with-ieee-arithmetic ()
+    (let ((worker (aref (step-driver-task-workers driver) index)))
+      (if (>= worker 0)
+          (%parallel-for-trampoline driver worker)
+          (funcall (the function (svref (step-driver-task-fcns driver) index))))))
+  (if (= 1 (sbit (step-driver-task-deferred driver) index))
+      (when (and (= 1 (sb-ext:atomic-decf (step-driver-tree-pending driver)))
+                 (step-driver-signal-semaphores driver))
+        (sb-thread:signal-semaphore (step-driver-tree-semaphore driver)))
+      (when (and (= 1 (sb-ext:atomic-decf (step-driver-pending-count driver)))
+                 (step-driver-signal-semaphores driver))
+        (sb-thread:signal-semaphore (step-driver-batch-semaphore driver))))
   nil)
 
 (defun reset-task-batch (step-context)
@@ -272,6 +287,7 @@ the broad-phase tree rebuild). It runs when the driver launches it."
     (%set-task driver 0 type fcn -1 t)
     (setf (step-driver-tree-staged driver) t)
     (incf (step-driver-task-count driver))
+    (setf (step-driver-tree-pending driver) 1)
     nil))
 
 (defun stage-parallel-for (world type callback item-count min-range)
@@ -284,15 +300,18 @@ the blocks they claim."
     (return-from stage-parallel-for nil))
   (b2-assert (> min-range 0))
   (let* ((worker-count (world-worker-count world))
+         ;; Target multiple blocks per worker to reduce thread stalls.
          (blocks-per-worker 8)
          (max-block-count (* blocks-per-worker worker-count))
          (block-size 0) (block-count 0))
     (declare (type fixnum block-size block-count))
+    (b2-assert (and (< 0 worker-count) (<= worker-count +max-workers+)))
     (if (<= item-count (* min-range max-block-count))
         (setf block-size min-range
               block-count (floor (+ item-count block-size -1) block-size))
         (setf block-size (floor (+ item-count max-block-count -1) max-block-count)
               block-count (floor (+ item-count block-size -1) block-size)))
+    ;; No point enqueueing more tasks than blocks.
     (let ((task-count (if (< worker-count block-count) worker-count block-count))
           (driver (%driver world)))
       (setf (step-driver-block-count driver) block-count
@@ -319,9 +338,9 @@ the blocks they claim."
 ;;; Worker contexts
 
 (defun create-worker-contexts (world)
-  "b2CreateWorkerContexts. The constructors make box2d's initial bit sets
-(contact/hit/joint 1024, enlarged/awake-island 256, sensor events 128) and
-sensor hit capacity 8."
+  "b2CreateWorkerContexts: WORLD-WORKER-COUNT task and sensor task contexts.
+The constructors make box2d's initial bit sets (contact/hit/joint 1024,
+enlarged/awake-island 256, sensor events 128) and sensor hit capacity 8."
   (declare (type world world))
   (let ((n (world-worker-count world)))
     (setf (world-task-contexts world) (make-task-context-array))
@@ -339,6 +358,16 @@ sensor hit capacity 8."
   (declare (type world world))
   (task-context-array-clear (world-task-contexts world))
   (sensor-task-context-array-clear (world-sensor-task-contexts world))
+  nil)
+
+(defun %destroy-world-scheduler (world)
+  "Stop and join the threads of WORLD's built-in scheduler, if it has one."
+  (declare (type world world))
+  (let ((scheduler (world-scheduler world)))
+    (when scheduler
+      (destroy-scheduler scheduler)
+      (setf (world-scheduler world) nil
+            (world-user-task-context world) nil)))
   nil)
 
 ;;; ======================================================================
@@ -477,27 +506,35 @@ the null id when DEF is invalid or all B2_MAX_WORLDS worlds are in use."
               (world-simd-width world) (get-simd-width)
               (world-user-data world) (world-def-user-data def))
 
-        ;; Task system. The port runs one worker; box2d's worker count is recorded.
-        (let ((requested 1))
-          (cond ((and (> (world-def-worker-count def) 0) (world-def-enqueue-task def))
-                 ;; External task system
-                 (setf requested (min (world-def-worker-count def) +max-workers+)
-                       (world-enqueue-task-fcn world) (world-def-enqueue-task def)
-                       (world-finish-task-fcn world) (world-def-finish-task def)
-                       (world-user-task-context world) (world-def-user-task-context def)))
-                (t
-                 ;; box2d's built-in scheduler (worker count > 1) or its serial
-                 ;; fallback: both run serially here.
-                 (when (> (world-def-worker-count def) 1)
-                   (setf requested (min (world-def-worker-count def) +max-workers+)))
-                 (setf (world-enqueue-task-fcn world) #'%default-add-task-fcn
-                       (world-finish-task-fcn world) #'%default-finish-task-fcn
-                       (world-user-task-context world) nil)))
-          (setf (world-worker-count world) 1)
-          (create-worker-contexts world)
-          (let ((driver (%make-driver-for world)))
-            (setf (step-driver-requested-worker-count driver) requested
-                  (gethash world *step-drivers*) driver)))
+        ;; Task system
+        (cond ((and (> (world-def-worker-count def) 0) (world-def-enqueue-task def))
+               ;; External task system
+               (setf (world-worker-count world) (min (world-def-worker-count def) +max-workers+)
+                     (world-enqueue-task-fcn world) (world-def-enqueue-task def)
+                     (world-finish-task-fcn world) (world-def-finish-task def)
+                     (world-user-task-context world) (world-def-user-task-context def)
+                     (world-scheduler world) nil))
+              ((> (world-def-worker-count def) 1)
+               ;; Built-in scheduler, created on the first world-step
+               (setf (world-worker-count world) (min (world-def-worker-count def) +max-workers+)
+                     (world-use-scheduler world) t
+                     (world-scheduler world) nil
+                     (world-enqueue-task-fcn world) #'scheduler-enqueue-task
+                     (world-finish-task-fcn world) #'scheduler-finish-task
+                     (world-user-task-context world) nil))
+              (t
+               ;; Serial fallback
+               (setf (world-worker-count world) 1
+                     (world-enqueue-task-fcn world) #'%default-add-task-fcn
+                     (world-finish-task-fcn world) #'%default-finish-task-fcn
+                     (world-user-task-context world) nil
+                     (world-scheduler world) nil)))
+        (create-worker-contexts world)
+        (let ((driver (%make-driver-for world)))
+          (setf (world-step-driver world) driver)
+          (unless (world-finish-task-fcn world)
+            (setf (step-driver-batch-semaphore driver) (sb-thread:make-semaphore :name "box2d batch")
+                  (step-driver-tree-semaphore driver) (sb-thread:make-semaphore :name "box2d tree"))))
 
         ;; add one to worldId so that 0 represents a null b2WorldId
         (make-world-id (1+ world-index) (world-generation world))))))
@@ -509,7 +546,7 @@ so stale ids stay invalid. (The C frees become dropping the world object.)"
   (%api-block
     (let ((world (get-world-from-id world-id)))
       (check-input %api (not (world-locked world)))
-      (remhash world *step-drivers*)
+      (%destroy-world-scheduler world)
       (let ((generation (world-generation world))
             (index (world-world-id world))
             (fresh (make-world)))
@@ -943,12 +980,16 @@ it, and emit the begin / end touch events."
 
 (defun make-task-batch* (context)
   "b2MakeTaskBatch (named with * because MAKE-TASK-BATCH is the struct
-constructor): fill the driver's TASK-BATCH view of the current batch and
-return it. box2d's pending counters are not needed serially."
+constructor): set the pending count of the current batch, fill the driver's
+TASK-BATCH view of it and return it."
   (declare (type step-context context))
   (let* ((driver (%driver (step-context-world context)))
          (batch (step-driver-task-batch driver))
-         (join (step-driver-join-tree driver)))
+         (join (step-driver-join-tree driver))
+         (deferred-count (if (and (= (step-driver-batch-task-base driver) 0)
+                                  (= 1 (sbit (step-driver-task-deferred driver) 0)))
+                             1 0)))
+    (setf (step-driver-pending-count driver) (- (step-driver-batch-task-count driver) deferred-count))
     (setf (task-batch-tasks batch) (if (= (step-driver-batch-task-base driver) 0)
                                        (step-driver-tasks-from-0 driver)
                                        (step-driver-tasks-from-1 driver))
@@ -967,7 +1008,8 @@ return it. box2d's pending counters are not needed serially."
     (setf (step-driver-tree-launched driver) t)
     (unless deferred
       (setf (sbit (step-driver-task-deferred driver) 0) 0
-            (task-deferred (svref (step-driver-tasks-from-0 driver) 0)) nil)))
+            (task-deferred (svref (step-driver-tasks-from-0 driver) 0)) nil
+            (step-driver-tree-pending driver) 0)))
   nil)
 
 (defun join-tree-task (context)
@@ -975,6 +1017,7 @@ return it. box2d's pending counters are not needed serially."
   (declare (type step-context context))
   (let ((driver (%driver (step-context-world context))))
     (when (step-driver-tree-staged driver)
+      (b2-assert (= 0 (step-driver-tree-pending driver)))
       (setf (step-driver-tree-staged driver) nil)
       #+loom-box2d-debug
       (validate-no-enlarged (world-broad-phase (step-context-world context)))))
@@ -1136,7 +1179,9 @@ record the capacities, and advance to the first batch."
           (step-driver-batch-task-base driver) 0
           (step-driver-batch-task-count driver) 0
           (step-driver-task-count driver) 0
-          (step-driver-enqueue-count driver) 0)
+          (step-driver-enqueue-count driver) 0
+          (step-driver-pending-count driver) 0
+          (step-driver-tree-pending driver) 0)
     (setf (step-context-world context) world
           (step-context-dt context) time-step
           (step-context-sub-step-count context) sub-step-count
@@ -1167,9 +1212,11 @@ record the capacities, and advance to the first batch."
   (advance-step world))
 
 (defun run-task-batch (world driver)
-  "b2RunTaskBatch: run the current batch through the world's enqueue callback
-(the serial fallback runs each task inline), the last task directly, then wait
-with the finish callback."
+  "b2RunTaskBatch: hand all but the last task of the current batch to the
+world's enqueue callback (the built-in scheduler's when it has one; the serial
+fallback runs each task inline), run the last task directly, then wait for the
+batch with the finish callback (or the batch semaphore), and for the deferred
+tree task when this batch joins it."
   (declare (type world world) (type step-driver driver))
   (let* ((base (step-driver-batch-task-base driver))
          (count (step-driver-batch-task-count driver))
@@ -1177,41 +1224,57 @@ with the finish callback."
          (handles (step-driver-handles driver))
          (runners (step-driver-task-runners driver))
          (deferred (step-driver-task-deferred driver))
+         (scheduler (and (world-use-scheduler world) (world-scheduler world)))
          (enqueue (world-enqueue-task-fcn world))
-         (finish (world-finish-task-fcn world)))
+         (finish (world-finish-task-fcn world))
+         (wait-batch nil))
     (declare (type fixnum base count last-index))
     (b2-assert (and (<= 0 last-index) (< last-index +step-task-capacity+)))
-    (dotimes (i last-index)
-      (let ((slot (+ base i))
-            (handle nil))
-        (if (< (step-driver-driver-enqueue-count driver) +max-tasks+)
-            (progn
-              (setf handle (funcall (the function enqueue) (svref runners slot)))
-              (incf (step-driver-driver-enqueue-count driver)))
-            (%run-step-task driver slot))
-        (if (= 1 (sbit deferred slot))
-            (progn
-              (b2-assert (null (step-driver-tree-task driver)))
-              (setf (step-driver-tree-task driver) handle
-                    (svref handles i) nil))
-            (setf (svref handles i) handle))))
-    (%run-step-task driver (+ base last-index))
-    (when (step-driver-use-finish driver)
+    (flet ((finish (handle)
+             (if scheduler
+                 (scheduler-finish-task scheduler handle)
+                 (funcall (the function finish) handle))))
       (dotimes (i last-index)
-        (let ((handle (svref handles i)))
-          (when handle
-            (funcall (the function finish) handle)
-            (setf (svref handles i) nil)))))
-    (when (step-driver-join-tree driver)
-      (when (and (step-driver-use-finish driver) (step-driver-tree-task driver))
-        (funcall (the function finish) (step-driver-tree-task driver)))
-      (setf (step-driver-tree-task driver) nil)))
+        (let ((slot (+ base i))
+              (handle nil))
+          (if (< (step-driver-driver-enqueue-count driver) +max-tasks+)
+              (progn
+                (setf handle (if scheduler
+                                 (scheduler-enqueue-task scheduler (svref runners slot))
+                                 (funcall (the function enqueue) (svref runners slot))))
+                (incf (step-driver-driver-enqueue-count driver)))
+              (%run-step-task driver slot))
+          (if (= 1 (sbit deferred slot))
+              (progn
+                (b2-assert (null (step-driver-tree-task driver)))
+                (setf (step-driver-tree-task driver) handle
+                      (svref handles i) nil))
+              (setf (svref handles i) handle
+                    wait-batch t))))
+      (let ((last-slot (+ base last-index)))
+        (setf wait-batch (or wait-batch (= 0 (sbit deferred last-slot))))
+        (%run-step-task driver last-slot))
+      (cond ((step-driver-use-finish driver)
+             (dotimes (i last-index)
+               (let ((handle (svref handles i)))
+                 (when handle
+                   (finish handle)
+                   (setf (svref handles i) nil)))))
+            (wait-batch
+             (sb-thread:wait-on-semaphore (step-driver-batch-semaphore driver))))
+      (when (step-driver-join-tree driver)
+        (if (step-driver-use-finish driver)
+            (when (step-driver-tree-task driver)
+              (finish (step-driver-tree-task driver)))
+            (sb-thread:wait-on-semaphore (step-driver-tree-semaphore driver)))
+        (setf (step-driver-tree-task driver) nil))))
   nil)
 
 (defun world-step (world-id time-step sub-step-count)
   "b2World_Step: advance the world by TIME-STEP seconds with SUB-STEP-COUNT
 sub-steps: update the broad-phase pairs, collide, solve, continuous collision,
-sensors. Runs with IEEE non-trapping arithmetic, as box2d."
+sensors. Runs with IEEE non-trapping arithmetic, as box2d, on the world's
+workers (the built-in scheduler is made on the first step)."
   (declare (type world-id world-id) (type single-float time-step) (type fixnum sub-step-count))
   (%api-block
     (check-input %api (valid-float-p time-step))
@@ -1219,10 +1282,17 @@ sensors. Runs with IEEE non-trapping arithmetic, as box2d."
       (b2-assert (not (world-locked world)))
       (when (world-locked world)
         (return-from %api nil))
+      (when (world-use-scheduler world)
+        (unless (world-scheduler world)
+          (let ((scheduler (create-scheduler (world-worker-count world))))
+            (setf (world-scheduler world) scheduler
+                  (world-user-task-context world) scheduler)))
+        (reset-scheduler (world-scheduler world)))
       (let ((driver (%driver world)))
         (setf (step-driver-tree-task driver) nil
               (step-driver-driver-enqueue-count driver) 0
-              (step-driver-use-finish driver) (and (world-finish-task-fcn world) t))
+              (step-driver-use-finish driver) (and (world-finish-task-fcn world) t)
+              (step-driver-signal-semaphores driver) (not (world-finish-task-fcn world)))
         (with-ieee-arithmetic ()
           (let ((batch (start-step world time-step sub-step-count)))
             (loop while batch
@@ -1251,7 +1321,8 @@ non-trapping arithmetic (WITH-IEEE-ARITHMETIC)."
     (let ((world (get-world-from-id world-id)))
       (when (world-locked world)
         (return-from %api nil))
-      (setf (step-driver-use-finish (%driver world)) nil)
+      (setf (step-driver-use-finish (%driver world)) nil
+            (step-driver-signal-semaphores (%driver world)) nil)
       (%batch-or-empty world (start-step world time-step sub-step-count)))))
 
 (defun world-continue-step (world-id)
@@ -1655,19 +1726,31 @@ destination) and return it. ARENA-BYTE-COUNT stays 0 (no arena)."
   nil)
 
 (defun world-set-worker-count (world-id count)
-  "b2World_SetWorkerCount: records the clamped COUNT (returned by
-WORLD-GET-WORKER-COUNT); the port keeps stepping with one worker."
+  "b2World_SetWorkerCount: change the worker count (clamped to [1,
+B2_MAX_WORKERS]). A serial world with COUNT > 1 switches to the built-in
+scheduler; an existing scheduler is stopped (its threads joined) and made
+again with the new count on the next step."
   (declare (type world-id world-id) (type fixnum count))
   (let ((world (%unlocked-world-from-id world-id)))
     (when world
-      (setf (step-driver-requested-worker-count (%driver world)) (clamp-int count 1 +max-workers+))))
+      (let ((clamped-count (clamp-int count 1 +max-workers+)))
+        (unless (= clamped-count (world-worker-count world))
+          (when (and (eq (world-enqueue-task-fcn world) #'%default-add-task-fcn) (> clamped-count 1))
+            (setf (world-use-scheduler world) t
+                  (world-enqueue-task-fcn world) #'scheduler-enqueue-task
+                  (world-finish-task-fcn world) #'scheduler-finish-task))
+          (destroy-worker-contexts world)
+          (setf (world-worker-count world) clamped-count)
+          (create-worker-contexts world)
+          ;; The scheduler will be recreated on the next world step.
+          (%destroy-world-scheduler world)))))
   nil)
 
 (defun world-get-worker-count (world-id)
-  "b2World_GetWorkerCount: box2d's worker count (as recorded; 0 if locked)."
+  "b2World_GetWorkerCount: the worker count (0 if the world is locked)."
   (declare (type world-id world-id))
   (let ((world (%unlocked-world-from-id world-id)))
-    (if world (step-driver-requested-worker-count (%driver world)) 0)))
+    (if world (world-worker-count world) 0)))
 
 (defun world-set-custom-filter-callback (world-id fcn)
   "b2World_SetCustomFilterCallback: FCN is a CUSTOM-FILTER-CALLBACK or NIL
