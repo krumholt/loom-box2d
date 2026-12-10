@@ -4,7 +4,8 @@ A Common Lisp (SBCL) port of [box2d](https://github.com/erincatto/box2d) v3,
 built on [loom-math](../loom-math).
 
 Status: the whole library is ported and matches box2d bit for bit on the test
-scenes; it is single-threaded and about 1.5x slower than C per step. [PORTING.md](PORTING.md) has the conventions, the stage
+scenes, with any number of worker threads; it is about 1.5x slower than C per
+step on one thread and scales like box2d with more ([bench/README.md](bench/README.md)). [PORTING.md](PORTING.md) has the conventions, the stage
 plan and what is done.
 
     sbcl --non-interactive --load tests/run.lisp
@@ -44,6 +45,11 @@ make bodies, attach shapes, step, read positions.
 - Stepping does not allocate once the world's arrays have grown: in the
   820-body pyramid benchmark only two of 300 steps allocate (the first step,
   and the step where the pile falls asleep).
+- Threads: `(setf (b2:world-def-worker-count def) 4)` (or
+  `(b2:world-set-worker-count world-id 4)`) steps on 4 threads with box2d's
+  built-in scheduler, made on the first step and stopped by `destroy-world`;
+  results are bit-identical for every worker count. Your own task system plugs
+  in through `world-def-enqueue-task` / `world-def-finish-task`, as in box2d.
 - Not ported: debug drawing, recording and replay, snapshots, profiling timers.
 
 box2d is (c) Erin Catto, MIT license; so is this port. See [LICENSE](LICENSE).

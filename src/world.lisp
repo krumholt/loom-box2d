@@ -1319,8 +1319,10 @@ workers (the built-in scheduler is made on the first step)."
 TASK-BATCH (owned by the world, valid until the next call): run its COUNT
 tasks (each TASK-FCN is a (lambda ())) and wait for its JOIN-COUNT join tasks,
 then call WORLD-CONTINUE-STEP. A count of 0 means the step is done. NIL for
-invalid input or a locked world (box2d's empty batch). Run the tasks with IEEE
-non-trapping arithmetic (WITH-IEEE-ARITHMETIC)."
+invalid input or a locked world (box2d's empty batch). The tasks may run on
+any threads, in any order; each sets up box2d's float environment itself. A
+DEFERRED task (the tree rebuild) need only be finished when a later batch
+lists it among its join tasks."
   (declare (type world-id world-id) (type single-float time-step) (type fixnum sub-step-count))
   (%api-block
     (check-input %api (valid-float-p time-step) nil)
