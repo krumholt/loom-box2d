@@ -18,6 +18,9 @@
 ;;;;   (run-scene "pyramid" :steps 10 :validate nil)
 ;;;;   (scene-names)                           ; the available scenes
 ;;;; :VALIDATE (default T) runs box2d's world validators after every step.
+;;;; :WORKERS (default: the golden world def's, i.e. 1) steps on that many
+;;;; workers (box2d's built-in scheduler); :SSE2 T forces the 4-wide solver.
+;;;; box2d's results do not depend on either, so the same golden applies.
 
 (in-package #:loom-box2d/test)
 
@@ -197,10 +200,13 @@ sub-objects (filled in place)."
 
 ;;; ------------------------------------------------------------ replay
 
-(defun run-scene (name &key steps (validate t) (report t))
+(defun run-scene (name &key steps (validate t) (report t) workers sse2 def-hook (stepper #'world-step))
   "Build scene NAME from scenes.sexp, step it and compare every frame with C.
 Returns T when all frames match; otherwise reports the first divergence (when
-REPORT) and returns NIL and the step. STEPS limits the number of steps."
+REPORT) and returns NIL and the step. STEPS limits the number of steps.
+WORKERS sets the world def's worker count, SSE2 forces the 4-wide solver,
+DEF-HOOK is called on the world def before the world is made, STEPPER steps
+the world (like WORLD-STEP)."
   (let* ((scene (find-scene name))
          (frames (getf scene :frames))
          (bodies (coerce (getf scene :bodies) 'simple-vector))
@@ -211,7 +217,14 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
          (last-step (min (getf scene :steps) (or steps most-positive-fixnum)))
          (previous nil))
     (with-fresh-worlds
-      (let ((world-id (create-world (scene-world-def (getf scene :world-def)))))
+      (let ((world-id (create-world (let ((def (scene-world-def (getf scene :world-def))))
+                                      (when workers
+                                        (setf (world-def-worker-count def) workers))
+                                      (when def-hook
+                                        (funcall def-hook def))
+                                      def))))
+        (when sse2
+          (world-enable-sse2-fallback world-id t))
         (flet ((create-bodies-at (step)
                  (dotimes (i (length bodies))
                    (when (= step (getf (svref bodies i) :at-step))
@@ -219,7 +232,8 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
                            (aref created i) t))))
                (fail (step message)
                  (when report
-                   (format t "~&FAIL scene ~s step ~d: ~a~%" name step message)
+                   (format t "~&FAIL scene ~s~@[ (~d workers)~]~:[~; (SSE2)~] step ~d: ~a~%"
+                           name workers sse2 step message)
                    (when previous
                      (format t "       (frame ~d matched; rerun with (run-scene ~s :steps ~d))~%"
                              (1- step) name step)))
@@ -236,7 +250,7 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
                      (create-bodies-at step)
                      (handler-case
                          (with-ieee-arithmetic ()
-                           (world-step world-id dt sub-steps)
+                           (funcall stepper world-id dt sub-steps)
                            (when validate (run-validators world-id)))
                        (error (e) (fail step (format nil "signalled ~a" e)))))
                    (let ((difference (frame-difference (rest frame)
@@ -259,6 +273,17 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
 
 (deftest scenes
   (run-scenes nil))
+
+(deftest scenes-worker-counts
+  ;; box2d's results are identical for any worker count: every scene, on 1, 2,
+  ;; 4, 6 and 12 workers (the built-in scheduler's threads), at both SIMD
+  ;; widths, matches the same golden bit for bit.
+  (dolist (sse2 '(nil t))
+    (dolist (workers '(1 2 4 6 12))
+      (dolist (name (scene-names))
+        (incf *checks*)
+        (unless (run-scene name :workers workers :sse2 sse2 :validate (= workers 6))
+          (incf *failures*))))))
 
 (deftest scenes-joints
   (run-scenes t))
@@ -302,14 +327,15 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
           (is-gold (getf (getf joint :def) :local-frame-b)
                    (multiple-value-list (joint-def-local-frame-b def))))))))
 
-(defun build-scene-world (name &key (enable-sleep t))
+(defun build-scene-world (name &key (enable-sleep t) (workers 1))
   "Create the world of scene NAME with all its bodies and joints (those created
 later in the scene too); returns the world id."
   (let* ((scene (find-scene name))
          (bodies (coerce (getf scene :bodies) 'simple-vector))
          (body-ids (make-array (length bodies) :initial-element 0))
          (def (scene-world-def (getf scene :world-def))))
-    (setf (world-def-enable-sleep def) enable-sleep)
+    (setf (world-def-enable-sleep def) enable-sleep
+          (world-def-worker-count def) workers)
     (let ((world-id (create-world def)))
       (dotimes (i (length bodies))
         (setf (aref body-ids i) (create-scene-body world-id (svref bodies i))))
@@ -321,15 +347,236 @@ later in the scene too); returns the world id."
   ;; Once warmed up, a world step allocates nothing (PORTING.md goal 2). Sleep
   ;; is disabled: putting an island to sleep makes a solver set, which
   ;; allocates in box2d too. 2048 steps per scene, so that 16 bytes per step
-  ;; would fill a whole allocation region.
-  (dolist (name '("mixed" "pyramid" "chain" "far" "joints"))
-    (let ((world-id (build-scene-world name :enable-sleep nil)))
+  ;; would fill a whole allocation region (32 KB; GET-BYTES-CONSED counts
+  ;; closed regions only). Also on 4 workers: no closure, no
+  ;; boxed value passes between the threads (GET-BYTES-CONSED counts every
+  ;; thread's allocation).
+  (dolist (config '(("mixed" 1) ("pyramid" 1) ("chain" 1) ("far" 1) ("joints" 1)
+                    ("mixed" 4) ("pyramid" 4) ("joints" 4)))
+    (let* ((name (first config))
+           (world-id (build-scene-world name :enable-sleep nil :workers (second config))))
       (with-ieee-arithmetic ()
         ;; long enough for the contact and constraint arrays to reach their size
         (dotimes (i 300) (world-step world-id (/ 1f0 60f0) 4))
-        (let ((bytes (measure-consing 2048 (lambda () (world-step world-id (/ 1f0 60f0) 4)))))
+        ;; Each thread has its own allocation region: with 4 workers, 8192
+        ;; steps fill a region even when the allocation is spread over them.
+        (let ((bytes (measure-consing (if (= (second config) 1) 2048 8192)
+                                      (lambda () (world-step world-id (/ 1f0 60f0) 4)))))
           (incf *checks*)
           (unless (zerop bytes)
-            (report-failure 'world-step-no-allocation "scene ~s: ~d bytes in 2048 steps"
-                            name bytes))))
+            (report-failure 'world-step-no-allocation "scene ~s, ~d workers: ~d bytes"
+                            name (second config) bytes))))
       (destroy-world world-id))))
+
+;;; ------------------------------------------------------------ worker-count invariance
+;;; A busier scene than the goldens (sleeping islands that split, bullets, fast
+;;; bodies, sensors, joints, hit / contact / sensor / joint events), with
+;;; enough bodies that every parallel stage has many blocks. Its result with N
+;;; workers must equal its result with one worker (which is box2d's: the
+;;; goldens check the one-worker path), bit for bit, events included.
+
+(defun chaos-checksum (&key (workers 1) sse2 (size 1) (steps 240))
+  "Build and step the chaos scene; returns an FNV-1a checksum of every body's
+state after each step and of every event."
+  (with-fresh-worlds
+    (let* ((def (default-world-def))
+           (h #xcbf29ce484222325)
+           (bodies '()))
+      (setf (world-def-worker-count def) workers)
+      (let* ((world-id (create-world def))
+             (sd (default-shape-def)))
+        (when sse2 (world-enable-sse2-fallback world-id t))
+        (setf (shape-def-enable-sensor-events sd) t
+              (shape-def-enable-contact-events sd) t
+              (shape-def-enable-hit-events sd) t)
+        (flet ((body (type x y &key bullet (vx 0f0) (vy 0f0) (w 0f0))
+                 (let ((bd (default-body-def)))
+                   (setf (body-def-type bd) type
+                         (body-def-position bd) (values (float x 1d0) (float y 1d0))
+                         (body-def-is-bullet bd) bullet
+                         (body-def-linear-velocity bd) (values vx vy)
+                         (body-def-angular-velocity bd) w)
+                   (let ((id (create-body world-id bd)))
+                     (unless (= type +static-body+) (push id bodies))
+                     id)))
+               (mix (bits)
+                 (setf h (ldb (byte 64 0) (* (logxor h (ldb (byte 64 0) bits)) #x100000001b3))))
+               (box (hx hy) (make-box hx hy (make-polygon))))
+          (let ((ground (body +static-body+ 0 0)))
+            (create-polygon-shape ground sd (make-offset-box 60f0 1f0 (values 0f0 -1f0) (values 1f0 0f0)
+                                                             (make-polygon)))
+            (create-polygon-shape ground sd (make-offset-box 1f0 40f0 (values -60f0 40f0) (values 1f0 0f0)
+                                                             (make-polygon)))
+            (create-polygon-shape ground sd (make-offset-box 1f0 40f0 (values 60f0 40f0) (values 1f0 0f0)
+                                                             (make-polygon))))
+          ;; sensors: static strips, and a kinematic sweeper carrying one
+          (let ((sensor-def (default-shape-def)))
+            (setf (shape-def-is-sensor sensor-def) t
+                  (shape-def-enable-sensor-events sensor-def) t)
+            (dotimes (i 6)
+              (create-polygon-shape (body +static-body+ (- (* i 18) 45) 8) sensor-def (box 3f0 6f0)))
+            (let ((sweeper (body +kinematic-body+ -50 3 :vx 4f0 :w 0.5f0)))
+              (create-polygon-shape sweeper sd (box 4f0 0.3f0))
+              (create-circle-shape sweeper sensor-def
+                                   (let ((c (make-circle))) (setf (circle-radius c) 2f0) c))))
+          ;; a pile of mixed shapes
+          (let ((seed 12345))
+            (flet ((rnd () (setf seed (mod (+ (* seed 1664525) 1013904223) (expt 2 32)))
+                     (/ (float (ash seed -8) 1f0) 16777216f0)))
+              (dotimes (i (* size 400))
+                (let ((b (body +dynamic-body+ (- (* 100 (rnd)) 50) (+ 2 (* 0.8 (floor i 40)) (* 0.3 (rnd))))))
+                  (case (mod i 3)
+                    (0 (create-polygon-shape b sd (box (+ 0.2f0 (* 0.2f0 (rnd))) (+ 0.2f0 (* 0.2f0 (rnd))))))
+                    (1 (create-circle-shape b sd (let ((c (make-circle)))
+                                                   (setf (circle-radius c) (+ 0.2f0 (* 0.2f0 (rnd)))) c)))
+                    (2 (create-capsule-shape b sd (let ((c (make-capsule)))
+                                                    (setf (capsule-center1 c) (values -0.25f0 0f0)
+                                                          (capsule-center2 c) (values 0.25f0 0f0)
+                                                          (capsule-radius c) 0.15f0)
+                                                    c))))))
+              ;; chains of revolute joints hanging from static anchors
+              (dotimes (chain (* size 4))
+                (let ((previous (body +static-body+ (- (* chain 6) 20) 30)))
+                  (dotimes (link 12)
+                    (let ((b (body +dynamic-body+ (+ (- (* chain 6) 20) (* link 0.5) 0.25) 30))
+                          (jd (default-revolute-joint-def)))
+                      (create-capsule-shape b sd (let ((c (make-capsule)))
+                                                   (setf (capsule-center1 c) (values -0.25f0 0f0)
+                                                         (capsule-center2 c) (values 0.25f0 0f0)
+                                                         (capsule-radius c) 0.1f0)
+                                                   c))
+                      (setf (joint-def-body-id-a jd) previous
+                            (joint-def-body-id-b jd) b
+                            (joint-def-local-frame-a jd) (values (if (= link 0) 0f0 0.25f0) 0f0 1f0 0f0)
+                            (joint-def-local-frame-b jd) (values -0.25f0 0f0 1f0 0f0)
+                            (joint-def-force-threshold jd) 10f0)
+                      (create-revolute-joint world-id jd)
+                      (setf previous b)))))
+              (with-ieee-arithmetic ()
+                (dotimes (step steps)
+                  ;; bullets fired into the pile now and then
+                  (when (= 0 (mod step 20))
+                    (dotimes (k (* size 3))
+                      (create-circle-shape (body +dynamic-body+ (- (* 80 (rnd)) 40) 25
+                                                 :bullet (evenp k) :vx (- (* 60 (rnd)) 30) :vy -120f0)
+                                           sd (let ((c (make-circle))) (setf (circle-radius c) 0.1f0) c))))
+                  (world-step world-id (/ 1f0 60f0) 4)
+                  (dolist (b bodies)
+                    (multiple-value-bind (x y) (body-get-position b)
+                      (mix (sb-kernel:double-float-bits x)) (mix (sb-kernel:double-float-bits y)))
+                    (multiple-value-bind (c s) (body-get-rotation b)
+                      (mix (sb-kernel:single-float-bits c)) (mix (sb-kernel:single-float-bits s)))
+                    (mix (if (body-is-awake b) 1 0)))
+                  (multiple-value-bind (begin end hit) (world-get-contact-events world-id)
+                    (dotimes (i (contact-begin-touch-event-array-count begin))
+                      (let ((e (contact-begin-touch-event-array-ref begin i)))
+                        (mix (contact-begin-touch-event-shape-id-a e))
+                        (mix (contact-begin-touch-event-shape-id-b e))))
+                    (dotimes (i (contact-end-touch-event-array-count end))
+                      (let ((e (contact-end-touch-event-array-ref end i)))
+                        (mix (contact-end-touch-event-shape-id-a e))
+                        (mix (contact-end-touch-event-shape-id-b e))))
+                    (dotimes (i (contact-hit-event-array-count hit))
+                      (let ((e (contact-hit-event-array-ref hit i)))
+                        (mix (contact-hit-event-shape-id-a e))
+                        (mix (sb-kernel:single-float-bits (contact-hit-event-approach-speed e))))))
+                  (multiple-value-bind (begin end) (world-get-sensor-events world-id)
+                    (dotimes (i (sensor-begin-touch-event-array-count begin))
+                      (let ((e (sensor-begin-touch-event-array-ref begin i)))
+                        (mix (sensor-begin-touch-event-sensor-shape-id e))
+                        (mix (sensor-begin-touch-event-visitor-shape-id e))))
+                    (dotimes (i (sensor-end-touch-event-array-count end))
+                      (let ((e (sensor-end-touch-event-array-ref end i)))
+                        (mix (sensor-end-touch-event-sensor-shape-id e))
+                        (mix (sensor-end-touch-event-visitor-shape-id e)))))
+                  (let ((events (world-get-joint-events world-id)))
+                    (mix (joint-event-array-count events))
+                    (dotimes (i (joint-event-array-count events))
+                      (mix (joint-event-joint-id (joint-event-array-ref events i)))))
+                  (mix (world-get-awake-body-count world-id)))))))
+        (destroy-world world-id)
+        h))))
+
+(deftest chaos-worker-counts
+  ;; The chaos scene gives the same result, events included, on 1, 2, 4, 6
+  ;; and 12 workers, at both SIMD widths.
+  (dolist (sse2 '(nil t))
+    (let ((expected (chaos-checksum :workers 1 :sse2 sse2 :steps 120)))
+      (dolist (workers '(2 4 6 12))
+        (is= expected (chaos-checksum :workers workers :sse2 sse2 :steps 120))))))
+
+;;; ------------------------------------------------------------ other task systems
+
+(defun thread-per-task-def-hook (&key (finish t))
+  "A def hook installing a user task system that runs every task on a new
+thread: ENQUEUE-TASK starts it, FINISH-TASK joins it (or, with FINISH NIL,
+there is no finish callback and box2d waits on its semaphores)."
+  (lambda (def)
+    (setf (world-def-enqueue-task def)
+          (lambda (task) (sb-thread:make-thread task :name "user task"))
+          (world-def-finish-task def)
+          (and finish (lambda (thread) (sb-thread:join-thread thread))))))
+
+(defun pull-step (world-id dt sub-steps)
+  "Step through the pull API (b2World_BeginStep / ContinueStep), running every
+task of a batch on its own thread; a deferred task is joined when a later
+batch lists it."
+  (let ((batch (world-begin-step world-id dt sub-steps))
+        (deferred '()))
+    (loop while (and batch (> (task-batch-count batch) 0))
+          do (let ((threads '()))
+               (dotimes (i (task-batch-count batch))
+                 (let* ((task (svref (task-batch-tasks batch) i))
+                        (thread (sb-thread:make-thread (task-fcn task) :name "pull task")))
+                   (if (task-deferred task)
+                       (push thread deferred)
+                       (push thread threads))))
+               (mapc #'sb-thread:join-thread threads)
+               (when (> (task-batch-join-count batch) 0)
+                 (mapc #'sb-thread:join-thread deferred)
+                 (setf deferred '()))
+               (setf batch (world-continue-step world-id))))
+    (mapc #'sb-thread:join-thread deferred)))
+
+(deftest scenes-user-task-systems
+  ;; box2d's other two ways to run tasks give the same results: a user task
+  ;; system (with and without a finish callback) and the pull API.
+  (dolist (name '("pyramid" "mixed" "joints"))
+    (incf *checks* 3)
+    (unless (run-scene name :workers 4 :def-hook (thread-per-task-def-hook) :validate nil)
+      (incf *failures*))
+    (unless (run-scene name :workers 3 :def-hook (thread-per-task-def-hook :finish nil) :validate nil)
+      (incf *failures*))
+    (unless (run-scene name :workers 4 :stepper #'pull-step :validate nil)
+      (incf *failures*))))
+
+(defun worker-thread-count ()
+  (count-if (lambda (thread) (eql 0 (search "box2d_worker" (or (sb-thread:thread-name thread) ""))))
+            (sb-thread:list-all-threads)))
+
+(deftest worker-threads-lifecycle
+  ;; The scheduler's threads are made on the first step, remade on a worker
+  ;; count change and joined by destroy-world.
+  (with-fresh-worlds
+    (let ((before (worker-thread-count))
+          (id (build-scene-world "pyramid")))
+      (with-ieee-arithmetic ()
+        (world-step id (/ 1f0 60f0) 4)
+        (is= before (worker-thread-count))
+        (world-set-worker-count id 4)
+        (is= 4 (world-get-worker-count id))
+        (is= before (worker-thread-count))
+        (world-step id (/ 1f0 60f0) 4)
+        (is= (+ before 3) (worker-thread-count))
+        (world-set-worker-count id 6)
+        (is= before (worker-thread-count))
+        (world-step id (/ 1f0 60f0) 4)
+        (is= (+ before 5) (worker-thread-count))
+        (world-set-worker-count id 1)
+        (world-step id (/ 1f0 60f0) 4)
+        (is= before (worker-thread-count))
+        (world-set-worker-count id 2)
+        (world-step id (/ 1f0 60f0) 4))
+      (is= (+ before 1) (worker-thread-count))
+      (destroy-world id)
+      (is= before (worker-thread-count)))))

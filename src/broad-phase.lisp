@@ -15,10 +15,12 @@
 ;;;;   END-PAIRS         clear the static moved flags, rebuild the dynamic and
 ;;;;                     kinematic trees, radix sort the new pair keys, create
 ;;;;                     the contacts in key order
-;;;; Task fan-out runs serially (PORTING.md rule 8): the parallel-for blocks are
-;;;; run in order on worker 0, which is box2d with one worker. Pair keys arrive
-;;;; in the per-worker PAIR-KEYS arrays in discovery order; END-PAIRS sorts them,
-;;;; so contact creation order (and contact ids) depend only on the set of keys.
+;;;; The cross and self pair searches are staged parallel-fors (the step driver
+;;;; runs them on the world's workers) and END-PAIRS stages the tree rebuild as
+;;;; box2d's deferred task, which overlaps the narrow phase and the solver.
+;;;; Pair keys arrive in the per-worker PAIR-KEYS arrays in discovery order;
+;;;; END-PAIRS concatenates and sorts them, so contact creation order (and
+;;;; contact ids) depend only on the set of keys, not on the worker count.
 ;;;;
 ;;;; Node references. box2d's cross seeds and its seed queue hold copies of
 ;;;; b2TreeNode; here they are node indices. That is exact: between
@@ -117,7 +119,8 @@ to BOX and mark it moved."
   "Test hook, NIL in normal use. When a function (shape-id-a shape-id-b) ->
 generalized boolean, it replaces the shape and body filtering of
 b2FlushCandidatePairs (the pair set is still consulted), so the pair finding can
-be tested on a bare broad-phase without shapes and bodies.")
+be tested on a bare broad-phase without shapes and bodies. BEGIN-PAIRS copies
+it into the broad-phase (worker threads do not see dynamic bindings).")
 
 (declaim (inline %make-pair-context))
 (defstruct (%pair-context (:constructor %make-pair-context (world pair-keys batch)) (:conc-name pair-context-)
@@ -185,7 +188,7 @@ and pushes the same keys."
          (pair-set (broad-phase-pair-set (world-broad-phase world)))
          (batch (pair-context-batch context))
          (pair-keys (pair-context-pair-keys context))
-         (filter *candidate-filter*)
+         (filter (broad-phase-candidate-filter (world-broad-phase world)))
          (count (pair-context-batch-count context)))
     (setf (pair-context-batch-count context) 0)
     (dotimes (i count)
@@ -369,25 +372,6 @@ node of TREE-B) from seed SEED-START. Returns the seed count."
 
 ;;; ------------------------------------------------------------ tasks
 
-(defmacro %parallel-for ((start end worker-index) (world item-count min-range) &body body)
-  "b2StageParallelFor run serially: the blocks of box2d's block split, in order,
-all on worker 0 (box2d with one worker pulls every block in one task)."
-  (let ((n (gensym "N")) (min (gensym "MIN")) (size (gensym "SIZE")) (blocks (gensym "BLOCKS"))
-        (max-blocks (gensym "MAX-BLOCKS")) (b (gensym "B")))
-    `(let ((,n ,item-count) (,min ,min-range))
-       (declare (type array-index ,n) (type (integer 1 1024) ,min))
-       (when (> ,n 0)
-         (let* ((,max-blocks (* 8 (world-worker-count ,world)))
-                (,size (if (<= ,n (* ,min ,max-blocks))
-                           ,min
-                           (floor (+ ,n ,max-blocks -1) ,max-blocks)))
-                (,blocks (floor (+ ,n ,size -1) ,size))
-                (,worker-index 0))
-           (dotimes (,b ,blocks)
-             (let* ((,start (* ,b ,size))
-                    (,end (min (+ ,start ,size) ,n)))
-               ,@body)))))))
-
 (defun %self-pairs-task (start-index end-index worker-index world)
   "b2SelfPairsTask: collide the subtrees of the moved sibling pairs
 [START-INDEX, END-INDEX) of the dynamic tree against each other."
@@ -427,6 +411,19 @@ tree node, static or kinematic tree node)."
     (dynamic-tree-rebuild (broad-phase-tree bp +dynamic-body+) nil)
     (dynamic-tree-rebuild (broad-phase-tree bp +kinematic-body+) nil)
     nil))
+
+(defun %broad-phase-task-closures (world)
+  "Make WORLD's pair and tree task closures once (C: function pointer + context)."
+  (declare (type world world))
+  (let ((bp (world-broad-phase world)))
+    (unless (broad-phase-update-trees-fcn bp)
+      (setf (broad-phase-cross-pairs-callback bp)
+            (lambda (start end worker-index) (%cross-pairs-task start end worker-index world))
+            (broad-phase-self-pairs-callback bp)
+            (lambda (start end worker-index) (%self-pairs-task start end worker-index world))
+            (broad-phase-update-trees-fcn bp)
+            (lambda () (%update-trees-task world))))
+    bp))
 
 ;;; ------------------------------------------------------------ radix sort
 
@@ -479,8 +476,9 @@ TEMP[TEMP-START, TEMP-START + COUNT) (the two ranges may share one array)."
 
 (defun begin-pairs (world)
   "b2BeginPairs: if any tree moved, gather the moved sibling pairs and the cross
-seeds and run the cross pairs task (serially). Returns true if pairs are being
-updated (then STAGE-SELF-PAIRS and END-PAIRS follow)."
+seeds and stage the cross pairs tasks (a parallel-for in the current task
+batch). Returns true if pairs are being updated (then STAGE-SELF-PAIRS and
+END-PAIRS follow, each after the batch ran)."
   (declare (type world world))
   (let* ((bp (world-broad-phase world))
          (need-update (or (has-tree-moved (broad-phase-tree bp +static-body+))
@@ -488,6 +486,8 @@ updated (then STAGE-SELF-PAIRS and END-PAIRS follow)."
                           (needs-rebuild (broad-phase-tree bp +dynamic-body+)))))
     (unless need-update
       (return-from begin-pairs nil))
+    (%broad-phase-task-closures world)
+    (setf (broad-phase-candidate-filter bp) *candidate-filter*)
     (dotimes (i (world-worker-count world))
       (u64-array-clear (task-context-pair-keys (task-context-array-ref (world-task-contexts world) i))))
     ;; Generate pairs by querying the dynamic body tree against itself and
@@ -513,29 +513,27 @@ updated (then STAGE-SELF-PAIRS and END-PAIRS follow)."
               (cross-context-cross-move-count cc) (+ static-seed-count kinematic-seed-count)
               (cross-context-dynamic-move-count cc) dynamic-move-count)
         ;; Collide the dynamic body tree against the static and kinematic trees.
-        (%parallel-for (start end worker-index) (world (cross-context-cross-move-count cc) 1)
-          (%cross-pairs-task start end worker-index world))))
+        (stage-parallel-for world :pairs (broad-phase-cross-pairs-callback bp)
+                            (cross-context-cross-move-count cc) 1)))
     t))
 
 (defun stage-self-pairs (world)
-  "b2StageSelfPairs: collide the dynamic body tree against itself (run serially)."
+  "b2StageSelfPairs: stage the collision of the dynamic body tree with itself."
   (declare (type world world))
-  (%parallel-for (start end worker-index)
-      (world (cross-context-dynamic-move-count (broad-phase-cross-context (world-broad-phase world))) 64)
-    (%self-pairs-task start end worker-index world))
+  (let ((bp (world-broad-phase world)))
+    (stage-parallel-for world :pairs (broad-phase-self-pairs-callback bp)
+                        (cross-context-dynamic-move-count (broad-phase-cross-context bp)) 64))
   nil)
 
 (defun %end-pairs-sort (world)
-  "The first half of b2EndPairs: clear the static moved flags, rebuild the trees,
-gather all workers' pair keys in worker 0's array and sort them. Returns that
-u64-array."
+  "The first half of b2EndPairs without the tree rebuild: clear the static
+moved flags, gather all workers' pair keys in worker 0's array and sort them.
+Returns that u64-array."
   (declare (type world world))
   (let* ((bp (world-broad-phase world))
          (contexts (world-task-contexts world))
          (keys (task-context-pair-keys (task-context-array-ref contexts 0))))
     (dynamic-tree-clear-moved (broad-phase-tree bp +static-body+))
-    ;; Update stale trees.
-    (%update-trees-task world)
     ;; Pairs arrive in deterministic order but scrambled relative to body and
     ;; shape order; sorting them here improves solver performance. The keys of
     ;; all workers are concatenated in worker order (box2d: into a stack copy).
@@ -551,13 +549,14 @@ u64-array."
     keys))
 
 (defun end-pairs (world)
-  "b2EndPairs: clear the static tree's moved flags, rebuild the dynamic and
-kinematic trees, sort the new pair keys and create their contacts in key order.
-Deviation: box2d stages the tree rebuild as a deferred task that runs during
-the collide/solve phases; nothing there reads the trees, so it runs here.
-Running it again later is harmless (a rebuild of an unmoved, ordered tree does
-nothing)."
+  "b2EndPairs: clear the static tree's moved flags, stage the rebuild of the
+dynamic and kinematic trees as the deferred task (it runs alongside the
+narrow phase and the solver), sort the new pair keys and create their
+contacts in key order."
   (declare (type world world))
+  ;; Update stale trees.
+  (stage-deferred-task (world-step-context world) :tree-rebuild
+                       (broad-phase-update-trees-fcn (world-broad-phase world)))
   (let* ((keys (%end-pairs-sort world))
          (data (u64-array-data keys))
          (shapes (world-shapes world)))

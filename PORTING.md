@@ -103,9 +103,18 @@ signatures are derived mechanically from the C declarations*:
    integration every function exists: tests never check `fboundp` or skip for
    missing code. The only skips are hardware (no AVX2 for the 8-wide solver)
    and debug builds feeding input box2d's assertions reject (`debug-build-p`).
-8. Single-threaded: where box2d fans work out to tasks, run the task bodies in
-   order in the calling thread (worker index 0), keeping the same per-worker
-   data flow so results are identical to box2d run with one worker.
+8. Tasks: where box2d fans work out to tasks, stage them exactly as box2d does
+   (`add-task`, `stage-parallel-for`, `stage-deferred-task`) with a closure made
+   once per world, never per step. A task body may run on any thread, so it
+   touches only its worker's `task-context` (by the worker index it is given),
+   its own items, and shared state box2d also shares (with box2d's atomics:
+   `sb-ext:atomic-incf` / `compare-and-swap` on `sb-ext:word` slots or
+   `(simple-array sb-ext:word)`); per-worker results are merged in worker order
+   by the serial code after the batch. No global or special variable may be
+   read or written by a task (worker threads do not see dynamic bindings); per
+   step scratch belongs to the world, per task scratch to the stack or the
+   worker's task context. With one worker the serial fallback runs the tasks
+   inline, in order, on the calling thread.
 
 ## Lessons from earlier stages
 
@@ -189,7 +198,7 @@ signatures are derived mechanically from the C declarations*:
 | 2b | `solver-set`, `constraint-graph`, `island`, `broad-phase`, `sensor`, `shape`, `contact`, `body`, `world` (create, step driver, collide, events, settings) | done; whole-world tests wait for stage 3 |
 | 3 | `joint` and the joint types, `contact-solver` (scalar and wide), `solver`, `world-query` (overlap, casts, mover, explode), `chain-builder` | done |
 | 4 | determinism tests against box2d on whole scenes; benchmarks against C | scenes match bit for bit (`tests/scenes.lisp`); first benchmark in `bench/`: about 1.9x slower than C per step, about 1.5x after the wide-solver work |
-| 5 | performance (wide solver spills and bounds checks, per-step allocation), worker threads | |
+| 5 | performance (wide solver spills and bounds checks, per-step allocation), worker threads | per-step allocation gone; worker threads done (box2d's scheduler and task driver, identical results for any worker count; `bench/threads.*`) |
 | – | debug drawing: `debug-draw` (`b2World_Draw`, `b2DrawJoint`, `b2Draw*Joint`, `b2HexColor`) | done; every callback call matches box2d (`tests/debug-draw.lisp`) |
 
 Debug drawing (`b2DebugDraw`, `b2World_Draw`, `b2DrawJoint`, the
@@ -200,5 +209,43 @@ callbacks get world positions in a reused double array (a full call would box
 doubles) and the "already drawn" bit sets live in the `debug-draw`, not the
 world. `tests/debug-draw.lisp` compares every callback call with box2d.
 
-Threading: the first complete version steps single-threaded. box2d's task
-interface is kept in the design so workers can be added afterwards.
+## Threading
+
+A world steps on `world-def-worker-count` workers (or `world-set-worker-count`),
+following box2d's own design; nothing new was invented:
+
+- **Task systems** (physics_world.c): a def with `enqueue-task` (and usually
+  `finish-task`) uses that; worker count > 1 without callbacks uses the built-in
+  scheduler (`src/scheduler.lisp`, scheduler.c: N - 1 persistent sb-thread
+  workers named `box2d_worker_NN` plus the stepping thread, a CAS-claimed task
+  array, workers spin 50 us then park on a semaphore); otherwise the serial
+  fallback. The scheduler belongs to its world: made on the first step,
+  joined by `destroy-world` and by `world-set-worker-count` (remade on the
+  next step). A world that is never destroyed keeps its parked threads.
+- **Step driver** (task.c, `b2RunTaskBatch`, `src/world.lisp`): all but the last
+  task of a batch are enqueued, the last runs on the stepping thread; pending
+  counters and semaphores as in C. The broad-phase tree rebuild is the deferred
+  task and overlaps the narrow phase and the solver.
+- **Solver** (`src/solver.lisp`): one solver task per worker; the first to start
+  claims the orchestrator role (CAS), publishes each stage through the atomic
+  sync bits and spins on the stage's completion count; the others spin on the
+  sync bits (`spin-loop-hint`, `thread-yield` every 6 spins, as box2d) and claim
+  blocks with a CAS on their sync index. Finalize appends bullets with
+  `atomic-incf`; `b2DynamicTree_MarkProxyMoved` uses an atomic fetch-or.
+- **Float environment:** every task runs inside `with-ieee-arithmetic`
+  (`%run-step-task`), on whatever thread runs it, so user task systems need no
+  setup. The 8-wide kernels end in `vzeroupper` on their own thread.
+- **Determinism:** results are bit-identical for every worker count and match
+  the goldens (`scenes-worker-counts`: 1, 2, 4, 6, 12 workers at both widths;
+  `chaos-worker-counts`: a larger scene with sleeping, bullets, sensors,
+  joints and all events against one worker).
+- **Thread-safety of port-specific state:** nothing a step touches is global.
+  The step driver, solver closures and orchestrator fields, the island split
+  scratch and the sensor closure are world slots; the continuous-collision
+  scratch is per worker (`task-context-continuous`); `*candidate-filter*` is
+  copied into the broad-phase by `begin-pairs`. `*worlds*` is global (as
+  `b2_worlds`): creating and destroying worlds is not thread-safe, as in box2d;
+  stepping different worlds on different threads is.
+- **GC:** no `without-gcing` anywhere; spinning workers are stopped by the GC's
+  signal like any Lisp thread. A warmed-up step allocates nothing on any
+  thread (`world-step-no-allocation` runs 4-worker worlds too).

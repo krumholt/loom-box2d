@@ -197,7 +197,7 @@ Exported resetters:
 | `b2JointDef` | `joint-def` | the base of every joint def via `:include`, so `(joint-def-body-id-a d)` works on any joint def (C: `d.base.bodyIdA`) |
 | `b2{Distance,Filter,Motor,Mover,Pogo,Prismatic,Revolute,Weld,MotionLock,Wheel}JointDef` | `distance-joint-def` … `wheel-joint-def` | `(:include joint-def)` |
 | `b2ExplosionDef` | `explosion-def` | `position` double |
-| `b2Task`, `b2TaskBatch` | `task`, `task-batch` | the pull-model tasks; kept for the threading later |
+| `b2Task`, `b2TaskBatch` | `task`, `task-batch` | the pull-model tasks (`world-begin-step`); a task's `fcn` is a closure of no arguments |
 | `b2Counters` | `counters` | no `b2Profile`: timing is not ported |
 | events (`b2SensorBeginTouchEvent`, …, `b2BodyMoveEvent`, `b2JointEvent`) | `sensor-begin-touch-event` …, `body-move-event`, `joint-event` | each with an object array `X-array` and `copy-X-into`; `body-move-event-transform` is a world transform |
 | `b2ContactData` | `contact-data` | `manifold` is owned |
@@ -451,6 +451,8 @@ Capacity, alignment and clearing:
 - `moved-siblings` is a scratch `s32-array`, grown as needed.
 - Proxy keys: `make-proxy-key`, `proxy-type`, `proxy-id`.
 - **Cross-context seeds.** `cross-context-seeds` holds `2·B2_CROSS_SEED_COUNT` pairs as **node indices**: dynamic-tree node, then the other tree's node. C copies whole `b2TreeNode`s. Indices are enough because the trees are not modified during pair finding. See the open question in the report.
+- Port-side slots: `candidate-filter` (the `*candidate-filter*` test hook, copied in by `begin-pairs` on the stepping thread, because worker threads do not see dynamic bindings) and the task closures `cross-pairs-callback`, `self-pairs-callback`, `update-trees-fcn`, made once.
+- `b2DynamicTree_MarkProxyMoved` flags ancestors with an atomic fetch-or on the 32-bit `flags` element (a compare-and-swap loop on `sap-ref-32`): finalize workers call it concurrently.
 
 ### 4.15 Sensors
 
@@ -464,11 +466,12 @@ Capacity, alignment and clearing:
 ### 4.16 Per-worker context → `task-context` (`world-task-contexts`)
 
 - The fields are those of `b2TaskContext`. The bit sets are created with box2d's initial sizes.
-- Single threaded: one context, `world-worker-count` = 1. Code must still index the context by worker index (0), so threading can be added later.
+- One context per worker (`world-worker-count` of them). During a parallel stage worker *i* touches context *i* only; the serial code between stages merges them (bit-set unions, sensor hits and split candidates in worker order), as box2d does.
+- `continuous`: the worker's `b2ContinuousContext` with its TOI scratch (a C local of `b2SolveContinuous`), made on the worker's first continuous collision.
 
 ### 4.17 Solver work units
 
-- **`solver-block`** is `b2SolverBlock` plus the `syncIndex` of `b2SyncBlock`. The sync index is an `sb-ext:word` slot, so `atomic-incf` and `compare-and-swap` will work.
+- **`solver-block`** is `b2SolverBlock` plus the `syncIndex` of `b2SyncBlock`. The sync index is an `sb-ext:word` slot, claimed with `compare-and-swap`.
 - **`solver-stage`**: C's `blocks` pointer becomes `(blocks block-start)`, meaning the stage's blocks are `blocks[block-start, block-start + block-count)`. `completion-count` is a word.
 - **Spans.**
   - `contact-span` covers `b2ContactPrepareSpan` and `b2ContactCollideSpan`: `start`, `count`, and the `contacts` contact-sim-array.
@@ -485,14 +488,15 @@ Capacity, alignment and clearing:
   - `overflow-contacts`
   - `stages`, `body-blocks`, `contact-blocks`, `joint-blocks`, `graph-blocks`
   - the spans
-- **Dropped:** semaphores, the task arrays (`contactTasks` etc.) and padding.
-- **Atomics:** `bullet-body-count`, `any-restitution` and `atomic-sync-bits` are words.
+- **Dropped:** the task arrays (`contactTasks` etc.) and padding. task.c's part of `b2StepContext` (task slots, `pendingCount`, `treePending`, the batch and tree semaphores, `parallelFor`) is the world's `step-driver` (`src/world.lisp`); `orchestratorClaimed` / `orchestratorIndex` are in the world's `solver-scratch` (`src/solver.lisp`).
+- **Atomics:** `bullet-body-count` (`atomic-incf` in finalize), `any-restitution` and `atomic-sync-bits` are words; so are the driver's `next-block`, `pending-count`, `tree-pending`.
 
 ### 4.19 The world → `world`, and `*worlds*`
 
 - **Fields.** Every array, pool and setting of `b2World` except the omissions in section 6. The C names are preserved: `world-bodies`, `world-solver-sets`, `world-fat-aabbs`, and so on.
 - **End events.** `sensor-end-events` / `contact-end-events` are `(simple-vector 2)` of event arrays, selected by `end-event-array-index`.
 - **Callbacks.** The callback contexts are closed over (`pre-solve-fcn`, `custom-filter-fcn`, …).
+- **Threads.** `worker-count` is box2d's `workerCount`. `use-scheduler` / `scheduler`: the built-in scheduler (`src/scheduler.lisp`), made on the first step. Port-side per-world state that box2d keeps in statics, locals or the arena: `step-driver`, `solver-scratch`, `split-scratch` (`b2SplitIsland`'s arrays), `sensor-callback`. Nothing a step touches is global any more.
 - **The world table.** `*worlds*` is `b2_worlds`: a simple-vector of 128 worlds or NIL. A destroyed world stays with `in-use` false, so its generation survives.
 - **Creation.** `(make-world)` builds an empty world with default subobjects. `b2CreateWorld` then fills it from the def and creates the three fixed solver sets (static, disabled, awake) in that order, as in C. Sleeping sets are created from index 3 (`+first-sleeping-set+`) when islands fall asleep.
 
@@ -531,7 +535,6 @@ These are covered by PORTING.md's do-not-port list, plus a few others:
 - **Recording, debug and threading:**
   - recording and replay
   - debug draw and the world's debug bit sets
-  - the internal scheduler and semaphores
   - cache-line padding
 - **Unused types:** `b2SensorOverlaps`, which is unused. `b2ShapeExtent` is returned as values by its function, not stored.
 - **Event views:** the struct views `b2SensorEvents` / `b2ContactEvents` / `b2BodyEvents` / `b2JointEvents`.

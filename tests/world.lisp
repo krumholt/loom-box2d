@@ -152,9 +152,14 @@ the first differing key."
         (check-form (third creates) (world-state "workers-100" id2))
         (check-form (first settings) (world-settings "default" id0))
         (check-form (second settings) (world-settings "custom" id1))
-        ;; the port always runs one worker
-        (is (= 1 (world-worker-count (get-world-from-id id1))))
-        (is (= 1 (task-context-array-count (world-task-contexts (get-world-from-id id1)))))
+        ;; worker count 4 without callbacks: box2d's built-in scheduler, made
+        ;; on the first step; one task context per worker
+        (let ((w1 (get-world-from-id id1)))
+          (is (= 4 (world-worker-count w1)))
+          (is (= 4 (task-context-array-count (world-task-contexts w1))))
+          (is (loom-box2d::world-use-scheduler w1))
+          (is (null (loom-box2d::world-scheduler w1))))
+        (is (= 1 (world-worker-count (get-world-from-id id0))))
         ;; invalid defs (B2_CHECK_INPUT asserts first: release builds only)
         (unless (debug-build-p)
           (let ((bads (world-golden :bad-def)))
@@ -353,7 +358,8 @@ the first differing key."
              (context (world-step-context world))
              (driver (loom-box2d::%driver world))
              (log '()))
-        (setf (step-context-world context) world)
+        (setf (step-context-world context) world
+              (loom-box2d::step-driver-use-finish driver) t)
         (loom-box2d::reset-task-batch context)
         (add-task context :pairs (lambda () (push :a log)))
         (stage-parallel-for world :collide

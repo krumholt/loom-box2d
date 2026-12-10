@@ -7,23 +7,27 @@
 ;;;; The world step (world.lisp) enters this file through BEGIN-SOLVE,
 ;;;; BEGIN-FINALIZE, BEGIN-BULLETS and END-BULLETS, as physics_world.c enters
 ;;;; solver.c. BEGIN-SOLVE builds the solver stages and blocks and adds the
-;;;; island split task and one solver task per worker to the current batch;
-;;;; the driver runs them in batch order (split first), which is what box2d's
-;;;; serial fallback does. The solver task of worker 0 claims the orchestrator
-;;;; role and runs every stage itself, in the order of b2SolverTask: with one
-;;;; worker each stage's blocks run in index order (b2ExecuteStage starting at
-;;;; block 0), exactly what one box2d worker does. The per-block sync indices
-;;;; are kept and compared as in C so that threading can be added later.
+;;;; island split task and one solver task per worker to the current batch.
+;;;; As in box2d, the first solver task to start claims the orchestrator role
+;;;; (a compare-and-swap) and drives every stage in the order of b2SolverTask:
+;;;; it publishes each stage through the atomic sync bits, claims blocks itself
+;;;; and spins until the stage's completion count reaches its block count. The
+;;;; other solver tasks spin on the sync bits and claim blocks of the announced
+;;;; stage (b2ExecuteStage: a CAS on the block's sync index from the previous to
+;;;; the current value, so each block runs once) until the sentinel. With one
+;;;; worker the orchestrator runs every block in index order, exactly what one
+;;;; box2d worker does; with more, which worker runs a block varies, but every
+;;;; block's result does not depend on it (graph colors share no bodies), so
+;;;; the step is identical for any worker count.
 ;;;;
 ;;;; box2d's arena allocations (stages, blocks, bullet bodies, the wide and
 ;;;; overflow constraints) are the step context's persistent arrays
 ;;;; (DATA-MODEL.md 4.18): they grow and are reused, so a warmed-up step does
-;;;; not allocate. The per-world closures (task callbacks) and the scratch of
-;;;; the continuous collision (b2ContinuousContext and its TOI inputs) are made
-;;;; once per world and kept in *SOLVER-SCRATCH* (COORDINATOR: candidates for
-;;;; slots of STEP-CONTEXT / TASK-CONTEXT), with the orchestrator fields of
+;;;; not allocate. The per-world closures (task callbacks) are made once per
+;;;; world and kept in its SOLVER-SCRATCH slot, with the orchestrator fields of
 ;;;; b2StepContext (orchestratorClaimed, orchestratorIndex) that STEP-CONTEXT
-;;;; does not have.
+;;;; does not have. The scratch of the continuous collision (b2ContinuousContext
+;;;; and its TOI inputs, C locals) is per worker: the TASK-CONTEXT's CONTINUOUS.
 ;;;;
 ;;;; Not ported: profiling ticks, tracy zones. b2Log of an unstable body prints
 ;;;; to *ERROR-OUTPUT*.
@@ -71,10 +75,9 @@ b2ContinuousQueryCallback closed over this context."
   (callback nil :type (or null function)))
 
 (defstruct (%solver-scratch (:constructor %make-solver-scratch) (:copier nil))
-  "Per world: the continuous context, the orchestrator state of b2StepContext
-(orchestratorClaimed / orchestratorIndex), and the preallocated task closures
-(C passes a function pointer plus a context pointer, which costs nothing)."
-  (continuous (make-%continuous-context) :type %continuous-context)
+  "Per world: the orchestrator state of b2StepContext (orchestratorClaimed /
+orchestratorIndex), and the preallocated task closures (C passes a function
+pointer plus a context pointer, which costs nothing)."
   (orchestrator-claimed 0 :type sb-ext:word)
   (orchestrator-index +null-index+ :type i32)
   (finalize-callback nil :type (or null function))
@@ -82,17 +85,18 @@ b2ContinuousQueryCallback closed over this context."
   (split-island-fcn nil :type (or null function))
   (solver-fcns (make-array +max-workers+ :initial-element nil) :type simple-vector))
 
-(defvar *solver-scratch* (make-hash-table :test 'eq :weakness :key :synchronized t)
-  "world -> its %SOLVER-SCRATCH.")
+(defun %make-continuous-context-for-worker ()
+  "A b2ContinuousContext with its query callback closed over it."
+  (let ((cc (make-%continuous-context)))
+    (setf (%continuous-context-callback cc)
+          (lambda (proxy-id user-data)
+            (continuous-query-callback proxy-id user-data cc)))
+    cc))
 
 (defun %make-solver-scratch-for (world)
   (declare (type world world))
   (let ((scratch (%make-solver-scratch))
         (context (world-step-context world)))
-    (let ((cc (%solver-scratch-continuous scratch)))
-      (setf (%continuous-context-callback cc)
-            (lambda (proxy-id user-data)
-              (continuous-query-callback proxy-id user-data cc))))
     (setf (%solver-scratch-finalize-callback scratch)
           (lambda (start-index end-index worker-index)
             (finalize-bodies-task start-index end-index worker-index context))
@@ -107,11 +111,14 @@ b2ContinuousQueryCallback closed over this context."
           (setf (svref fcns i) (lambda () (solver-task context worker-index))))))
     scratch))
 
+(declaim (inline %solver-scratch))
 (defun %solver-scratch (world)
-  "The solver scratch of WORLD, made on first use."
+  "The solver scratch of WORLD, made on first use (by the stepping thread, in
+BEGIN-SOLVE, before any task runs)."
   (declare (type world world))
-  (or (gethash world *solver-scratch*)
-      (setf (gethash world *solver-scratch*) (%make-solver-scratch-for world))))
+  (the %solver-scratch
+       (or (world-solver-scratch world)
+           (setf (world-solver-scratch world) (%make-solver-scratch-for world)))))
 
 ;;; ======================================================================
 ;;; Body integration
@@ -456,7 +463,11 @@ and collect its sensor hits in TASK-CONTEXT."
            (inline %compute-fat-shape-aabb %compute-shape-aabb))
   (let* ((awake-set (solver-set-array-ref (world-solver-sets world) +awake-set+))
          (fast-body-sim (body-sim-array-ref (solver-set-body-sims awake-set) body-sim-index))
-         (context (%solver-scratch-continuous (%solver-scratch world)))
+         ;; the worker's b2ContinuousContext, made on its first use
+         (context (the %continuous-context
+                       (or (task-context-continuous task-context)
+                           (setf (task-context-continuous task-context)
+                                 (%make-continuous-context-for-worker)))))
          (sweep (%continuous-context-sweep context))
          (shapes (world-shapes world))
          (bp (world-broad-phase world))
@@ -694,9 +705,9 @@ bodies, and update the shape AABBs (enlarging the broad-phase proxies)."
                             ;; Store fast bullets for processing later. This is
                             ;; deterministic because the order of TOI sweeps doesn't matter.
                             (if (/= 0 (logand (body-sim-flags sim) +is-bullet+))
-                                (let ((bullet-index (step-context-bullet-body-count step-context)))
-                                  (setf (step-context-bullet-body-count step-context) (1+ bullet-index)
-                                        (aref (step-context-bullet-bodies step-context) bullet-index)
+                                (let ((bullet-index (sb-ext:atomic-incf
+                                                     (step-context-bullet-body-count step-context))))
+                                  (setf (aref (step-context-bullet-bodies step-context) bullet-index)
                                         sim-index))
                                 (solve-continuous world sim-index task-context (step-context-dt step-context))))
                           ;; Body is safe to advance
@@ -893,14 +904,17 @@ PREVIOUS-SYNC-INDEX, starting at the worker's home index and sweeping the ring."
                           (solver-block-array-ref (solver-stage-blocks stage) (solver-stage-block-start stage))
                           orchestrator-index))
           (t
+           ;; publish the stage after everything the orchestrator wrote before it
+           (sb-thread:barrier (:write))
            (setf (step-context-atomic-sync-bits context) sync-bits)
            (let* ((sync-index (logand (ash sync-bits -16) #xffff))
                   (previous-sync-index (- sync-index 1)))
              (b2-assert (> sync-index 0))
              (execute-stage stage context previous-sync-index sync-index orchestrator-index
                             orchestrator-index)
-             ;; Wait for thieves to finish (there are none with one worker)
-             (loop until (= (solver-stage-completion-count stage) block-count))
+             ;; Spin waiting for thieves to finish
+             (loop until (= (solver-stage-completion-count stage) block-count)
+                   do (sb-ext:spin-loop-hint))
              (setf (solver-stage-completion-count stage) 0)))))
   nil)
 
@@ -999,29 +1013,36 @@ workers execute the stages announced through the sync bits until the sentinel."
           (store-impulses-overflow context)
           (main-stage stage-index contact-sync-index +stage-store-impulses+)
           ;; Signal workers to finish
+          (sb-thread:barrier (:write))
           (setf (step-context-atomic-sync-bits context) #xffffffff)
           (b2-assert (= (+ stage-index 1) (step-context-stage-count context)))))
       (return-from solver-task nil))
-    ;; Worker: execute the stages announced through the sync bits. Serially the
-    ;; orchestrator has finished before any other worker runs, so this sees the
-    ;; sentinel at once.
+    ;; Worker: spin until the orchestrator changes the sync bits, execute the
+    ;; announced stage, until the sentinel. (A worker that starts after the
+    ;; orchestrator finished sees the sentinel at once.)
     (let ((last-sync-bits 0))
       (declare (type (unsigned-byte 32) last-sync-bits))
       (loop
-        (let ((sync-bits (step-context-atomic-sync-bits context)))
-          (declare (type (unsigned-byte 32) sync-bits))
+        (let ((sync-bits 0) (spin-count 0))
+          (declare (type (unsigned-byte 32) sync-bits) (type fixnum spin-count))
+          (loop while (= (setf sync-bits (step-context-atomic-sync-bits context)) last-sync-bits)
+                do (if (> spin-count 5)
+                       (progn (sb-thread:thread-yield)
+                              (setf spin-count 0))
+                       (progn (sb-ext:spin-loop-hint)
+                              (sb-ext:spin-loop-hint)
+                              (incf spin-count))))
           (when (= sync-bits #xffffffff)
             ;; sentinel hit
             (return))
-          (unless (= sync-bits last-sync-bits)
-            (let* ((stage-index (logand sync-bits #xffff))
-                   (sync-index (logand (ash sync-bits -16) #xffff))
-                   (previous-sync-index (- sync-index 1)))
-              (b2-assert (< stage-index (step-context-stage-count context)))
-              (b2-assert (> sync-index 0))
-              (execute-stage (solver-stage-array-ref stages stage-index) context previous-sync-index
-                             sync-index worker-index (%solver-scratch-orchestrator-index scratch)))
-            (setf last-sync-bits sync-bits))))))
+          (let* ((stage-index (logand sync-bits #xffff))
+                 (sync-index (logand (ash sync-bits -16) #xffff))
+                 (previous-sync-index (- sync-index 1)))
+            (b2-assert (< stage-index (step-context-stage-count context)))
+            (b2-assert (> sync-index 0))
+            (execute-stage (solver-stage-array-ref stages stage-index) context previous-sync-index
+                           sync-index worker-index (%solver-scratch-orchestrator-index scratch)))
+          (setf last-sync-bits sync-bits)))))
   nil)
 
 (defun bullet-body-task (start-index end-index worker-index step-context)
