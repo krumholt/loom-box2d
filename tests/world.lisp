@@ -1,28 +1,9 @@
 ;;;; tests for src/world.lisp (golden: tests/golden/world.c)
 ;;;;
 ;;;; Every test runs on a fresh world registry, as the C golden program starts
-;;;; with an empty b2_worlds. Broad phase and constraint graph creation belong
-;;;; to other files; while they are not defined, WITH-WORLD-STUBS supplies no-op
-;;;; versions (the default-constructed broad phase and graph are used) and
-;;;; removes them afterwards.
+;;;; with an empty b2_worlds.
 
 (in-package #:loom-box2d/test)
-
-(defmacro with-fresh-worlds (&body body)
-  `(let ((*worlds* (make-array +max-worlds+ :initial-element nil)))
-     ,@body))
-
-(defun call-with-world-stubs (fn)
-  (let ((stubbed '()))
-    (dolist (name '(loom-box2d::create-broad-phase loom-box2d::create-graph))
-      (unless (fboundp name)
-        (setf (fdefinition name) (lambda (object capacity) (declare (ignore object capacity)) nil))
-        (push name stubbed)))
-    (unwind-protect (funcall fn)
-      (mapc #'fmakunbound stubbed))))
-
-(defmacro with-world-stubs (&body body)
-  `(call-with-world-stubs (lambda () ,@body)))
 
 (defun world-golden (key)
   (remove-if-not (lambda (form) (eq (first form) key)) (read-golden "world")))
@@ -160,7 +141,7 @@ the first differing key."
 
 (deftest world-creation
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((creates (world-golden :create))
              (settings (world-golden :settings))
              (id0 (create-world (golden-world-def :default)))
@@ -196,7 +177,7 @@ the first differing key."
 
 (deftest world-setting-accessors
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((golden (world-golden :settings))
              (nan (sb-kernel:make-single-float #x7FC00000))
              (w0 (create-world (golden-world-def :default))))
@@ -271,7 +252,7 @@ the first differing key."
 
 (deftest world-prepare-step-context
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((golden (world-golden :step-context))
              (ws (create-world (default-world-def)))
              (world (get-world-from-id ws))
@@ -310,7 +291,7 @@ the first differing key."
 
 (deftest world-registry-and-ids
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((valid (mapcar #'third (world-golden :valid)))
              (def (default-world-def))
              (w0 (create-world def))
@@ -361,7 +342,7 @@ the first differing key."
 (deftest world-task-staging
   ;; task.c in its serial form: batches, the deferred tree task, parallel-for blocks
   (with-fresh-worlds
-    (with-world-stubs
+    (progn
       (let* ((id (create-world (default-world-def)))
              (world (get-world-from-id id))
              (context (world-step-context world))

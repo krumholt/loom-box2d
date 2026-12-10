@@ -7,20 +7,12 @@
 ;;;;     program's operations and compares every (:state ...) dump. The
 ;;;;     island test replays island.sexp (no sleeping) now; the solver-set
 ;;;;     replay also needs body.lisp's REFRESH-BODY-CONTACT-INDICES.
-;;;;  2. Whole scenes through the public API (tests/golden/solver-set-scenes.c),
-;;;;     skipped until the world, body, shape and contact files are merged.
+;;;;  2. Whole scenes through the public API (tests/golden/solver-set-scenes.c).
 
 (in-package #:loom-box2d/test)
 
 ;;; ------------------------------------------------------------------------
 ;;; Miniature worlds
-
-(defun skip (name reason)
-  (format t "~&SKIP ~(~a~): ~a~%" name reason))
-
-(defun fbound-in-box2d-p (name)
-  (let ((symbol (find-symbol (string-upcase name) :loom-box2d)))
-    (and symbol (fboundp symbol))))
 
 (defun mini-world (&key (static-bodies 0) (dynamic-bodies 0) (contacts 0))
   "An empty world with a created graph and the static, disabled and awake sets."
@@ -372,11 +364,7 @@ on a miniature world, comparing every state dump. Stops at the first mismatch."
 (deftest solver-set-golden-replay
   ;; try-sleep-island and transfer-body call refresh-body-contact-indices
   ;; (body.c), which calls get-contact-sim (contact.c)
-  (let ((missing (remove-if #'fbound-in-box2d-p
-                            '("refresh-body-contact-indices" "get-contact-sim"))))
-    (if missing
-        (skip 'solver-set-golden-replay (format nil "needs ~{~a~^, ~}" missing))
-        (is (> (replay-sets-golden "solver-set") 400)))))
+  (is (> (replay-sets-golden "solver-set") 400)))
 
 ;;; ------------------------------------------------------------------------
 ;;; Hand-built tests that need nothing from other files
@@ -591,19 +579,11 @@ refresh-body-contact-indices)."
              (try-sleep-island w island-id)
              (wake-solver-set w 3)))
       (dotimes (i 3) (cycle))
-      (let ((before (sb-ext:get-bytes-consed)))
-        (dotimes (i 10) (cycle))
-        (is= 0 (- (sb-ext:get-bytes-consed) before))))
+      (is-non-consing (:iterations 4096 :name cycle) (cycle)))
     (validate-island w island-id)))
 
 ;;; ------------------------------------------------------------------------
 ;;; Whole scenes through the public API (tests/golden/solver-set-scenes.c).
-;;; Skipped until every public function the scenes use exists.
-
-(defparameter *scene-api*
-  '("create-world" "destroy-world" "create-body" "destroy-body" "body-set-awake"
-    "create-polygon-shape" "create-revolute-joint" "world-step" "begin-solve")
-  "Contract names (box2d.h) the scenes need.")
 
 (defvar *scene-golden* nil "The records of solver-set-scenes.sexp not consumed yet.")
 (defvar *scene-bodies* nil "The body ids of the current scene, in creation order.")
@@ -708,13 +688,10 @@ refresh-body-contact-indices)."
     (loom-box2d::destroy-world world-id)))
 
 (deftest solver-set-scenes-golden
-  (let ((missing (remove-if #'fbound-in-box2d-p *scene-api*)))
-    (if missing
-        (skip 'solver-set-scenes-golden (format nil "needs ~{~a~^, ~}" missing))
-        (let ((*scene-golden* (read-golden "solver-set-scenes")))
-          (catch 'scene-mismatch
-            (with-ieee-arithmetic ()
-              (scene-pyramid)
-              (scene-chain)
-              (scene-drops))
-            (is (null *scene-golden*)))))))
+  (let ((*scene-golden* (read-golden "solver-set-scenes")))
+    (catch 'scene-mismatch
+      (with-ieee-arithmetic ()
+        (scene-pyramid)
+        (scene-chain)
+        (scene-drops))
+      (is (null *scene-golden*)))))

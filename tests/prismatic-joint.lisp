@@ -159,23 +159,13 @@ Lisp solver functions of a joint of TYPE."
                  (funcall warm-start js context)
                  (funcall solve js context t)
                  (funcall solve js context nil)))
-          (run)
-          (let ((before (sb-ext:get-bytes-consed)))
-            (dotimes (i 100) (run))
-            (is= 0 (- (sb-ext:get-bytes-consed) before))))))))
+          (is-non-consing (:name run) (run)))))))
 
 ;;; ------------------------------------------------------------ shared API replay
 ;;;
 ;;; tests/golden/{revolute,prismatic,wheel}-joint-api.sexp: a real world with
 ;;; a static ground and two dynamic boxes, two joints made with the public API,
 ;;; then typed setter / getter calls and world steps (see the C file headers).
-;;; Needs the whole step (joint.c, the solver), so it skips until integration.
-
-(defparameter *rpw-api-needs*
-  '(get-joint-sim-check-type get-joint-full-id get-joint-sim begin-solve begin-finalize
-    prepare-joints-task warm-start-joints-task solve-joints-task
-    prepare-contacts-overflow solve-contacts-overflow prepare-contacts-wide solve-contacts-wide)
-  "Functions of other files the API replay needs (besides the CREATE-...-JOINT).")
 
 (defun %rpw-sym (name)
   (or (find-symbol (string-upcase (string name)) :loom-box2d)
@@ -187,10 +177,7 @@ Lisp solver functions of a joint of TYPE."
 (defun %rpw-api-replay (test name create-joint load-def)
   "Replay tests/golden/NAME.sexp. CREATE-JOINT names the create function,
 LOAD-DEF (def list) fills a default def of the joint type from the DEF fields."
-  (let ((missing (apply #'%missing create-joint *rpw-api-needs*)))
-    (when missing
-      (return-from %rpw-api-replay
-        (%skip test "needs ~{~(~a~)~^, ~} (integration)" missing))))
+  (declare (ignore test))
   (let ((world-id (%ext 'create-world (default-world-def)))
         (bodies (make-array 3 :fill-pointer 0))
         (joints (make-array 2 :fill-pointer 0)))

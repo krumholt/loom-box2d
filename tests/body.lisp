@@ -4,13 +4,6 @@
 
 ;;; ------------------------------------------------------------ hand-built worlds
 
-(defun %skip (name reason &rest args)
-  (format t "~&SKIP ~a: ~?~%" name reason args))
-
-(defun %missing (&rest names)
-  "The names (symbols of LOOM-BOX2D) that are not fbound."
-  (remove-if (lambda (n) (fboundp (find-symbol (string n) :loom-box2d))) names))
-
 (defun %hand-world (&optional (set-count 4))
   "An empty WORLD with SET-COUNT solver sets (at least the four fixed ones)."
   (let ((w (make-world)))
@@ -147,42 +140,33 @@
 ;;; ------------------------------------------------------------ golden: body math
 
 (deftest body-math-golden
-  (let ((skipped '()))
-    (dolist (form (read-golden "body-math"))
-      (destructuring-bind (case-sym name op speed before shapes after result) form
-        (declare (ignore case-sym))
-        (let ((needs (when (and shapes (member (first op) '(:set-mass-data :update-mass))
-                                (/= (first before) +static-body+))
-                       (%missing 'compute-shape-extent 'compute-shape-mass))))
-          (if needs
-              (push name skipped)
-              (let* ((world (%hand-world (1+ (third before))))
-                     (body (progn (setf (world-max-linear-speed world) speed)
-                                  (%load-body world before shapes)))
-                     (got
-                       (with-ieee-arithmetic ()
-                         (destructuring-bind (kind &rest a) op
-                           (ecase kind
-                             (:impulse (apply #'loom-box2d::%%apply-linear-impulse world body a) nil)
-                             (:impulse-center
-                              (apply #'loom-box2d::%%apply-linear-impulse-to-center world body a) nil)
-                             (:angular-impulse
-                              (apply #'loom-box2d::%%apply-angular-impulse world body a) nil)
-                             (:force (apply #'loom-box2d::%%apply-force world body a) nil)
-                             (:local-point-velocity
-                              (multiple-value-list
-                               (apply #'loom-box2d::%%local-point-velocity world body a)))
-                             (:world-point-velocity
-                              (multiple-value-list
-                               (apply #'loom-box2d::%%world-point-velocity world body a)))
-                             (:target (apply #'loom-box2d::%%set-target-transform world body a) nil)
-                             (:set-mass-data (apply #'loom-box2d::%%set-mass-data world body a) nil)
-                             (:update-mass (update-body-mass-data world body) nil))))))
-                (is-named= name after (%dump-body world body))
-                (is-named= name result got))))))
-    (when skipped
-      (%skip 'body-math-golden "~d cases need COMPUTE-SHAPE-MASS / -EXTENT (shape.lisp): ~{~a~^ ~}"
-             (length skipped) (reverse skipped)))))
+  (dolist (form (read-golden "body-math"))
+    (destructuring-bind (case-sym name op speed before shapes after result) form
+      (declare (ignore case-sym))
+      (let* ((world (%hand-world (1+ (third before))))
+             (body (progn (setf (world-max-linear-speed world) speed)
+                          (%load-body world before shapes)))
+             (got
+               (with-ieee-arithmetic ()
+                 (destructuring-bind (kind &rest a) op
+                   (ecase kind
+                     (:impulse (apply #'loom-box2d::%%apply-linear-impulse world body a) nil)
+                     (:impulse-center
+                      (apply #'loom-box2d::%%apply-linear-impulse-to-center world body a) nil)
+                     (:angular-impulse
+                      (apply #'loom-box2d::%%apply-angular-impulse world body a) nil)
+                     (:force (apply #'loom-box2d::%%apply-force world body a) nil)
+                     (:local-point-velocity
+                      (multiple-value-list
+                       (apply #'loom-box2d::%%local-point-velocity world body a)))
+                     (:world-point-velocity
+                      (multiple-value-list
+                       (apply #'loom-box2d::%%world-point-velocity world body a)))
+                     (:target (apply #'loom-box2d::%%set-target-transform world body a) nil)
+                     (:set-mass-data (apply #'loom-box2d::%%set-mass-data world body a) nil)
+                     (:update-mass (update-body-mass-data world body) nil))))))
+        (is-named= name after (%dump-body world body))
+        (is-named= name result got)))))
 
 ;;; ------------------------------------------------------------ plain tests
 
@@ -321,25 +305,14 @@ of both bodies' joint lists as b2CreateJointInternal does."
     (setf (world-max-linear-speed w) 4f0)
     (update-body-mass-data w b)
     (loom-box2d::%%apply-linear-impulse w b 1f0 2f0 3d0 4d0 t)
-    (let ((before (sb-ext:get-bytes-consed)))
-      (dotimes (i 100)
-        (update-body-mass-data w b)
-        (loom-box2d::%%apply-linear-impulse w b 1f0 2f0 3d0 4d0 t)
-        (loom-box2d::%%apply-angular-impulse w b 0.5f0 t))
-      (is= 0 (- (sb-ext:get-bytes-consed) before)))))
+    (is-non-consing ()
+      (update-body-mass-data w b)
+      (loom-box2d::%%apply-linear-impulse w b 1f0 2f0 3d0 4d0 t)
+      (loom-box2d::%%apply-angular-impulse w b 0.5f0 t))))
 
 ;;; ------------------------------------------------------------ golden: the public API
 ;;; tests/golden/body-api.c: a script of API calls on one world, with a dump of
 ;;; the body bookkeeping and every getter after each call. Needs the whole world.
-
-(defparameter *body-api-needs*
-  '(create-world destroy-world get-world-from-id get-world get-world-locked world-step begin-solve
-    create-polygon-shape create-circle-shape create-revolute-joint
-    compute-shape-mass compute-shape-extent compute-fat-shape-aabb create-shape-proxy
-    destroy-shape-proxy create-island destroy-island link-joint unlink-joint
-    transfer-body transfer-joint remove-body-sim wake-solver-set try-sleep-island
-    destroy-contact get-contact-sim destroy-joint-internal destroy-solver-set)
-  "Functions of other files the body-api golden needs.")
 
 (defun %ext (name &rest args)
   "Call the LOOM-BOX2D function NAME (of another file, maybe not loaded yet)."
@@ -555,10 +528,6 @@ of body ids (NIL once destroyed). Returns the world id."
   world-id)
 
 (deftest body-api-golden
-  (let ((missing (apply #'%missing *body-api-needs*)))
-    (when missing
-      (%skip 'body-api-golden "needs ~{~(~a~)~^ ~}" missing)
-      (return-from body-api-golden nil)))
   (let ((records (read-golden "body-api"))
         (handles (make-array 0 :adjustable t :fill-pointer t))
         (world-id 0)

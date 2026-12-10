@@ -191,9 +191,7 @@ written, i.e. a contact the pre-solve callback disabled."
                  (update-contact world sim a (values 1d0 2d0 1f0 0f0) (values 0f0 0f0)
                                  b (values 1.1d0 2.9d0 0.9998f0 0.019998666f0) (values 0f0 0f0)))))
         (run 10)
-        (let ((before (sb-ext:get-bytes-consed)))
-          (run 1000)
-          (is= 0 (- (sb-ext:get-bytes-consed) before))))
+        (is-non-consing (:name update-contact) (run 1)))
       (is= 2 (manifold-point-count (contact-sim-manifold sim)))
       (is (manifold-point-persisted (manifold-point1 (contact-sim-manifold sim)))))))
 
@@ -315,18 +313,7 @@ no contacts (create-contact needs only these)."
 
 ;;; ------------------------------------------------------------ golden: whole scenes (integration)
 
-(defparameter *contact-scene-functions*
-  '(create-world create-body create-polygon-shape create-circle-shape create-capsule-shape
-    world-step begin-solve destroy-body destroy-shape destroy-world get-world-from-id contact-is-valid
-    get-world)
-  "The functions of other files contact-golden-scene needs.")
-
 (deftest contact-golden-scene
-  (let ((missing (remove-if (lambda (s) (fboundp (find-symbol (string s) :loom-box2d)))
-                            *contact-scene-functions*)))
-    (when missing
-      (format t "~&SKIP contact-golden-scene: not yet defined: ~(~{~a~^ ~}~)~%" missing)
-      (return-from contact-golden-scene nil)))
   (flet ((f (name) (symbol-function (find-symbol (string name) :loom-box2d))))
     (with-ieee-arithmetic ()
       (let* ((world-id (funcall (f 'create-world) (default-world-def)))

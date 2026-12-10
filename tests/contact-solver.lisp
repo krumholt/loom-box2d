@@ -245,6 +245,4 @@ manifold) so that a failure names the element."
                (apply-restitution-overflow ctx)
                (store-impulses-overflow ctx)))
         (run-all)
-        (let ((before (sb-ext:get-bytes-consed)))
-          (dotimes (k 10) (run-all))
-          (is= 0 (- (sb-ext:get-bytes-consed) before)))))))
+        (is-non-consing (:iterations 8192 :name run-all) (run-all))))))

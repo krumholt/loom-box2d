@@ -21,30 +21,10 @@
 
 (in-package #:loom-box2d/test)
 
-;;; Functions a scene needs beyond world.lisp. While one is not FBOUNDP the
-;;; scene tests print SKIP and do nothing.
-(defparameter *scene-functions*
-  '(;; public API
-    create-body create-polygon-shape create-circle-shape create-capsule-shape
-    create-segment-shape create-chain body-get-position body-get-rotation
-    body-get-linear-velocity body-get-angular-velocity body-is-awake
-    ;; called by the world step and creation
-    create-broad-phase create-graph begin-pairs stage-self-pairs end-pairs
-    %update-contact destroy-contact get-contact-sim link-contact unlink-contact
-    add-contact-to-graph remove-contact-from-graph get-body-sim
-    begin-solve begin-finalize begin-bullets end-bullets begin-sensors end-sensors
-    wake-solver-set get-joint-sim))
-
-(defparameter *scene-joint-functions*
-  '(create-revolute-joint create-distance-joint))
-
 (defun scene-fn (name)
   "The loom-box2d function NAME (called through the symbol so that this file
 compiles without warnings while the function does not exist yet)."
   (intern (symbol-name name) :loom-box2d))
-
-(defun missing-functions (names)
-  (remove-if (lambda (name) (fboundp (scene-fn name))) names))
 
 (defun call (name &rest args)
   (apply (scene-fn name) args))
@@ -271,16 +251,11 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
   (getf (find-scene name) :uses-joints))
 
 (defun run-scenes (joints)
-  (let ((missing (missing-functions (append *scene-functions*
-                                            (and joints *scene-joint-functions*))))
-        (test (if joints 'scenes-joints 'scenes)))
-    (if missing
-        (format t "~&SKIP ~(~a~): not yet defined: ~{~(~a~)~^ ~}~%" test missing)
-        (dolist (name (scene-names))
-          (when (eq joints (and (scene-uses-joints-p name) t))
-            (incf *checks*)
-            (unless (run-scene name)
-              (incf *failures*)))))))
+  (dolist (name (scene-names))
+    (when (eq joints (and (scene-uses-joints-p name) t))
+      (incf *checks*)
+      (unless (run-scene name)
+        (incf *failures*)))))
 
 (deftest scenes
   (run-scenes nil))
@@ -326,3 +301,35 @@ REPORT) and returns NIL and the step. STEPS limits the number of steps."
                        (getf joint :def))
           (is-gold (getf (getf joint :def) :local-frame-b)
                    (multiple-value-list (joint-def-local-frame-b def))))))))
+
+(defun build-scene-world (name &key (enable-sleep t))
+  "Create the world of scene NAME with all its bodies and joints (those created
+later in the scene too); returns the world id."
+  (let* ((scene (find-scene name))
+         (bodies (coerce (getf scene :bodies) 'simple-vector))
+         (body-ids (make-array (length bodies) :initial-element 0))
+         (def (scene-world-def (getf scene :world-def))))
+    (setf (world-def-enable-sleep def) enable-sleep)
+    (let ((world-id (create-world def)))
+      (dotimes (i (length bodies))
+        (setf (aref body-ids i) (create-scene-body world-id (svref bodies i))))
+      (dolist (joint (getf scene :joints))
+        (create-scene-joint world-id joint body-ids))
+      world-id)))
+
+(deftest world-step-no-allocation
+  ;; Once warmed up, a world step allocates nothing (PORTING.md goal 2). Sleep
+  ;; is disabled: putting an island to sleep makes a solver set, which
+  ;; allocates in box2d too. 2048 steps per scene, so that 16 bytes per step
+  ;; would fill a whole allocation region.
+  (dolist (name '("mixed" "pyramid" "chain" "far" "joints"))
+    (let ((world-id (build-scene-world name :enable-sleep nil)))
+      (with-ieee-arithmetic ()
+        ;; long enough for the contact and constraint arrays to reach their size
+        (dotimes (i 300) (world-step world-id (/ 1f0 60f0) 4))
+        (let ((bytes (measure-consing 2048 (lambda () (world-step world-id (/ 1f0 60f0) 4)))))
+          (incf *checks*)
+          (unless (zerop bytes)
+            (report-failure 'world-step-no-allocation "scene ~s: ~d bytes in 2048 steps"
+                            name bytes))))
+      (destroy-world world-id))))

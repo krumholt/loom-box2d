@@ -264,10 +264,8 @@ MANIFOLD) over the records KIND of manifold-chain.sexp, checking the cache too."
                       (0.866 0.5 0.0 1.0 -0.866 0.5 -0.866 -0.5 0.0 -1.0 0.866 -0.5))
                     hexagon)
       (flet ((consed (thunk)
-               (funcall thunk)
-               (let ((before (sb-ext:get-bytes-consed)))
-                 (funcall thunk)
-                 (- (sb-ext:get-bytes-consed) before))))
+               ;; THUNK runs each function 100 times: 100 x 100 calls measured
+               (measure-consing 100 thunk)))
         (is (= 0 (consed (lambda ()
                            (dotimes (i 100)
                              (collide-circles circle circle (xf 0.4f0 0.1f0 1f0 0f0) m)

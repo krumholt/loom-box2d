@@ -190,13 +190,6 @@ world id replaced by :WORLD (see %JOINT-GETTERS)."
               do (funcall (fdefinition (list 'setf (sb-kernel:dsd-accessor-name d))) v def))))
     (values type def)))
 
-(defparameter *joint-golden-needs*
-  '(create-world destroy-world get-world-from-id create-body destroy-body
-    create-polygon-shape create-circle-shape make-box create-contact destroy-contact
-    link-joint unlink-joint create-joint-in-graph remove-joint-from-graph
-    wake-solver-set merge-solver-sets destroy-shape-proxy destroy-sensor free-chain-data)
-  "Functions of other files the joint golden needs.")
-
 (defun %joint-op (op world-id bodies joints)
   "Replay one record of joint.sexp. BODIES / JOINTS are adjustable vectors of ids."
   (destructuring-bind (kind &rest a) op
@@ -265,10 +258,6 @@ world id replaced by :WORLD (see %JOINT-GETTERS)."
   world-id)
 
 (deftest joint-golden
-  (let ((missing (apply #'%missing *joint-golden-needs*)))
-    (when missing
-      (%skip 'joint-golden "needs ~{~(~a~)~^ ~}" missing)
-      (return-from joint-golden nil)))
   (let ((records (read-golden "joint"))
         (bodies (make-array 0 :adjustable t :fill-pointer t))
         (joints (make-array 0 :adjustable t :fill-pointer t))
@@ -407,23 +396,17 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
           (warm-start-joints-overflow ctx)
           (solve-joints-overflow ctx t)
           ;; the dispatch does not allocate
-          (let ((before (sb-ext:get-bytes-consed)))
-            (with-ieee-arithmetic ()
-              (dotimes (i 100)
-                (setf (b2::solver-block-color-index block) 0 (b2::solver-block-start-index block) 1
-                      (b2::solver-block-count block) 4)
-                (prepare-joints-task block ctx)
-                (setf (b2::solver-block-start-index block) 0 (b2::solver-block-count block) 3)
-                (warm-start-joints-task block ctx)
-                (solve-joints-task block ctx t 0)
-                (prepare-joints-overflow ctx)))
-            (is= 0 (- (sb-ext:get-bytes-consed) before))))))))
+          (with-ieee-arithmetic ()
+            (is-non-consing (:name joint-dispatch)
+              (setf (b2::solver-block-color-index block) 0 (b2::solver-block-start-index block) 1
+                    (b2::solver-block-count block) 4)
+              (prepare-joints-task block ctx)
+              (setf (b2::solver-block-start-index block) 0 (b2::solver-block-count block) 3)
+              (warm-start-joints-task block ctx)
+              (solve-joints-task block ctx t 0)
+              (prepare-joints-overflow ctx))))))))
 
 (deftest joint-user-data-and-locking
-  (let ((missing (%missing 'create-world 'create-body 'destroy-world)))
-    (when missing
-      (%skip 'joint-user-data-and-locking "needs ~{~(~a~)~^ ~}" missing)
-      (return-from joint-user-data-and-locking nil)))
   (let* ((world-id (create-world (default-world-def)))
          (a (create-body world-id (let ((d (default-body-def))) (setf (body-def-type d) +dynamic-body+) d)))
          (b (create-body world-id (default-body-def)))
@@ -474,17 +457,6 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
 ;;; collideConnected toggled at steps 20 and 40. Needs the joint types, the
 ;;; contact solver and the solver.
 
-(defparameter *joint-scene-needs*
-  (append '(begin-solve begin-finalize begin-bullets end-bullets
-            create-world destroy-world create-body create-polygon-shape create-circle-shape make-box)
-          (loop for type in '(distance motor mover motion-lock pogo prismatic revolute weld wheel)
-                append (loop for fmt in '("PREPARE-~a-JOINT" "WARM-START-~a-JOINT" "SOLVE-~a-JOINT"
-                                          "GET-~a-JOINT-FORCE")
-                             collect (intern (format nil fmt type) :loom-box2d)))
-          '(get-motor-joint-torque get-prismatic-joint-torque get-revolute-joint-torque
-            get-weld-joint-torque get-wheel-joint-torque))
-  "Functions of other files the joint scene golden needs.")
-
 (defun %joint-flatten (tree)
   (if (atom tree) (list tree) (mapcan #'%joint-flatten (copy-list tree))))
 
@@ -521,10 +493,6 @@ color indices, in order), as b2SolverStage_PrepareJoints lays them out."
                               (/= 0 (logand (b2::contact-flags c) b2::+contact-touching-flag+)))))))))
 
 (deftest joint-scene-golden
-  (let ((missing (apply #'%missing *joint-scene-needs*)))
-    (when missing
-      (%skip 'joint-scene-golden "needs ~{~(~a~)~^ ~}" missing)
-      (return-from joint-scene-golden nil)))
   (let ((world-id (let ((def (default-world-def)))
                     (setf (world-def-gravity def) (values 0f0 -10f0))
                     (create-world def)))
