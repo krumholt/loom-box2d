@@ -17,7 +17,17 @@
                ;; --- stage 2a
                (:file "manifold")         ; manifold.c
                (:file "types")            ; types.h, id.h, types.c: defs, ids, events
-               (:file "world-types"))     ; internal structs of body.h ... physics_world.h
+               (:file "world-types")      ; internal structs of body.h ... physics_world.h
+               ;; --- stage 2b (this order matters for DEFVFUN macros; see PORTING.md)
+               (:file "solver-set")
+               (:file "constraint-graph")
+               (:file "island")
+               (:file "broad-phase")
+               (:file "sensor")
+               (:file "shape")
+               (:file "contact")
+               (:file "body")
+               (:file "world"))           ; physics_world.c without queries
   :in-order-to ((asdf:test-op (asdf:test-op #:loom-box2d/test))))
 
 (asdf:defsystem #:loom-box2d/test
@@ -33,5 +43,14 @@
                (:file "dynamic-tree")
                (:file "manifold")
                (:file "types")
-               (:file "world-types"))
+               (:file "world-types")
+               (:file "solver-set")
+               (:file "constraint-graph")
+               (:file "island")
+               (:file "broad-phase")
+               (:file "sensor")
+               (:file "shape")
+               (:file "contact")
+               (:file "body")
+               (:file "world"))
   :perform (asdf:test-op (op c) (uiop:symbol-call '#:loom-box2d/test '#:run)))

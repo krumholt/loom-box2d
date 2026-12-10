@@ -59,6 +59,51 @@ are double and `c s` single; use loom-math's `pos-*` and `wxf-*` operators.
   `snapshot.c`), the C allocator and arena (`core.c` allocation,
   `arena_allocator.c`), `timer.c` profiling, and debug drawing.
 
+## Cross-file contract (stage 2b onwards)
+
+From here on box2d's files call each other in cycles, and several people port
+them at the same time. Nobody can see the other files, so the *names and
+signatures are derived mechanically from the C declarations*:
+
+1. **Name.** Drop `b2`, split camel case and underscores into kebab case:
+   `b2LinkContact` → `link-contact`, `b2World_Step` → `world-step`,
+   `b2Body_GetPosition` → `body-get-position`, `b2GetBodySim` → `get-body-sim`.
+   If that name is already taken (a struct accessor or constructor from
+   `types.lisp`/`world-types.lisp`, a CL symbol, a loom-math symbol), append
+   `*`: `b2MakeRot`-style clashes become `name*`. Check with
+   `(find-symbol "NAME" :loom-box2d)` after loading the system; list every such
+   case in your report.
+2. **Parameters** keep the C order. A pointer to a struct is the object; an id
+   is the integer id (see DATA-MODEL.md); `b2World*` is the `world`; a callback
+   + `void* context` pair is one function object.
+3. **Composite parameters.** A function with by-value `b2Vec2`, `b2Rot`,
+   `b2Transform`, `b2WorldTransform`, `b2Pos` or `b2AABB` parameters is a
+   `defvfun` with composite parameters in the C positions. A `defvfun` is a
+   macro and must be defined before its callers are compiled: when you call
+   one that lives in a file *later* in `loom-box2d.asd` than yours, call the
+   underlying function `%name` with the components flattened in order.
+4. **Results.** `b2Vec2`/`b2Rot`/`b2Transform`/`b2AABB`/`b2Pos` and structs of
+   up to ~6 scalars come back as multiple values in C field order. Larger
+   structs are filled into a destination passed as an extra **last** argument
+   and returned. `bool` is `t`/`nil`.
+5. **Where things live.** One Lisp file per C file, same base name in kebab
+   case (`solver_set.c` → `src/solver-set.lisp`); static helpers stay in their
+   file and are not exported; `static inline` functions from a header go in the
+   file of the matching `.c`. Every non-static function and every header
+   inline is exported.
+6. **Calling code that does not exist yet** is expected: just call it by its
+   derived name. The build prints "undefined function" style warnings until
+   everything is merged; that is fine. Never write a stand-in definition of a
+   function another file owns.
+7. **Tests.** Test now whatever can be tested with state you build by hand.
+   For behaviour that needs the whole world (most of it), write the golden C
+   generator and the Lisp test *now*, and make the test skip itself, printing
+   `SKIP name: reason`, while a function it needs is not `fboundp`. Dump
+   internal state from C through the internal headers (`src/*.h`).
+8. Single-threaded: where box2d fans work out to tasks, run the task bodies in
+   order in the calling thread (worker index 0), keeping the same per-worker
+   data flow so results are identical to box2d run with one worker.
+
 ## Lessons from earlier stages
 
 - Growable arrays, "by value" semantics and struct copiers: read the header of
@@ -103,9 +148,9 @@ are double and `c s` single; use loom-math's `pos-*` and `wxf-*` operators.
 |---|---|---|
 | 0 | `core`, `collision-types` | done |
 | 1 | `containers`, `geometry` + `hull`, `distance`, `dynamic-tree` | done |
-| 2a | `manifold`; `types` (public defs, ids, events) and `world-types` (every internal struct: body, shape, contact, joint, solver set, island, graph, broad phase, world) | in progress |
-| 2b | `broad-phase`, `constraint-graph`, `solver-set`, `island`, `contact`, `shape`, `body` | |
-| 3 | `contact-solver` (scalar and wide), joints, `solver`, `world`, `sensor`, `mover` | |
+| 2a | `manifold`; `types` and `world-types` (see `DATA-MODEL.md`) | done |
+| 2b | `solver-set`, `constraint-graph`, `island`, `broad-phase`, `sensor`, `shape`, `contact`, `body`, `world` (create, step driver, collide, events, settings) | in progress |
+| 3 | `joint` and the joint types, `contact-solver` (scalar and wide), `solver`, `world-query` (overlap, casts, mover, explode), `chain-builder` | |
 | 4 | determinism tests against box2d on whole scenes; benchmarks against C | |
 
 Threading: the first complete version steps single-threaded. box2d's task
