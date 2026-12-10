@@ -42,7 +42,7 @@
 ;;;; Precision: tree AABBs are single-float b2AABB in every build (also with
 ;;;; BOX2D_DOUBLE_PRECISION), so this file is single precision throughout.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(;; dynamic_tree.h

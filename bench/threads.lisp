@@ -9,7 +9,7 @@
 (push (merge-pathnames "../" (make-pathname :name nil :type nil :defaults *load-truename*)) asdf:*central-registry*)
 (push (merge-pathnames "../../loom-math/" (make-pathname :name nil :type nil :defaults *load-truename*)) asdf:*central-registry*)
 (handler-bind ((warning #'muffle-warning)) (asdf:load-system :loom-box2d :force t))
-(in-package :loom-box2d)
+(in-package :loom-box2d/internal)
 
 (defun now () (multiple-value-bind (s ns) (sb-unix:clock-gettime sb-unix:clock-monotonic) (+ s (* 1d-9 ns))))
 

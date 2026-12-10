@@ -41,7 +41,11 @@ make bodies, attach shapes, step, read positions.
   (b2:destroy-world world))
 ```
 
-- The package is `loom-box2d`, nickname `b2`.
+- `(ql:quickload :loom-box2d)` (or `asdf:load-system`) gives the package
+  `loom-box2d`, nickname `b2`: the public API, box2d's public headers.
+  [src/api.lisp](src/api.lisp) lists it by header group. Everything else lives
+  in `loom-box2d/internal` (used by the tests and benchmarks) and may change.
+  Vector and rotation helpers (`math_functions.h`) come from `loom-math`.
 - Names follow box2d mechanically: `b2CreateBody` is `b2:create-body`,
   `b2BodyDef.position` is `b2:body-def-position`, `b2_dynamicBody` is
   `b2:+dynamic-body+`. box2d's documentation applies.
@@ -63,6 +67,7 @@ make bodies, attach shapes, step, read positions.
   arrive as doubles in a reused array, so drawing does not allocate.
   [examples/draw-svg.lisp](examples/draw-svg.lisp) writes an SVG of a scene:
   `sbcl --non-interactive --load examples/draw-svg.lisp out.svg`.
-- Not ported: recording and replay, snapshots, profiling timers.
+- Not ported: recording and replay, snapshots, profiling timers, the C
+  allocator and log/assert callbacks (the list is in [tests/api.lisp](tests/api.lisp)).
 
 box2d is (c) Erin Catto, MIT license; so is this port. See [LICENSE](LICENSE).

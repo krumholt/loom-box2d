@@ -29,7 +29,7 @@
 ;;;; the scalar loop except in the sign of a zero separation, which is only
 ;;;; ever compared. The arithmetic is box2d's, operation for operation.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(make-id

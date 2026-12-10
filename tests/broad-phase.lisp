@@ -10,21 +10,21 @@ and the serial task fallback."
   (let ((w (make-world)))
     (create-broad-phase (world-broad-phase w) (make-capacity))
     (task-context-array-emplace (world-task-contexts w))
-    (setf (world-enqueue-task-fcn w) #'loom-box2d::%default-add-task-fcn
-          (world-finish-task-fcn w) #'loom-box2d::%default-finish-task-fcn
-          (world-step-driver w) (loom-box2d::%make-driver-for w)
+    (setf (world-enqueue-task-fcn w) #'loom-box2d/internal::%default-add-task-fcn
+          (world-finish-task-fcn w) #'loom-box2d/internal::%default-finish-task-fcn
+          (world-step-driver w) (loom-box2d/internal::%make-driver-for w)
           (step-context-world (world-step-context w)) w)
     w))
 
 (defun bp-staged (world function)
   "Call FUNCTION (BEGIN-PAIRS or STAGE-SELF-PAIRS) on WORLD and run the tasks it
 staged, as the step driver does; returns FUNCTION's value."
-  (let ((driver (loom-box2d::%driver world)))
-    (loom-box2d::reset-task-batch (world-step-context world))
-    (setf (loom-box2d::step-driver-use-finish driver) t)
+  (let ((driver (loom-box2d/internal::%driver world)))
+    (loom-box2d/internal::reset-task-batch (world-step-context world))
+    (setf (loom-box2d/internal::step-driver-use-finish driver) t)
     (prog1 (funcall function world)
-      (when (> (loom-box2d::step-driver-batch-task-count driver) 0)
-        (loom-box2d::run-task-batch world driver)))))
+      (when (> (loom-box2d/internal::step-driver-batch-task-count driver) 0)
+        (loom-box2d/internal::run-task-batch world driver)))))
 
 (defun bp-pair-keys (world)
   "Worker 0's pair keys as a list."
@@ -67,7 +67,7 @@ staged, as the step driver does; returns FUNCTION's value."
           ;; and as END-PAIRS uses it: scratch in the tail of the same array
           (let ((b (make-array (* 2 n) :element-type '(unsigned-byte 64) :initial-element 0)))
             (replace b keys)
-            (loom-box2d::%radix-sort-keys b 0 b n n)
+            (loom-box2d/internal::%radix-sort-keys b 0 b n n)
             (check-list '%radix-sort-keys sorted (coerce (subseq b 0 n) 'list))))))))
 
 ;;; ------------------------------------------------------------ pair finding
@@ -77,7 +77,7 @@ staged, as the step driver does; returns FUNCTION's value."
 filtering replaced by accept-all and compare with a golden (pairs ...) form."
   (let* ((bp (world-broad-phase world))
          (cc (broad-phase-cross-context bp))
-         (loom-box2d::*candidate-filter* (constantly t))
+         (loom-box2d/internal::*candidate-filter* (constantly t))
          (need (bp-staged world #'begin-pairs)))
     (is= (first expected) need)
     (when need
@@ -93,10 +93,10 @@ filtering replaced by accept-all and compare with a golden (pairs ...) form."
         (check-list 'cross-pairs cross (bp-pair-keys world))
         (bp-staged world #'stage-self-pairs)
         (check-list 'self-pairs all (bp-pair-keys world))
-        (loom-box2d::%end-pairs-sort world)
+        (loom-box2d/internal::%end-pairs-sort world)
         (check-list 'sorted-pairs sorted (bp-pair-keys world))
         ;; the deferred task of b2EndPairs
-        (loom-box2d::%update-trees-task world)
+        (loom-box2d/internal::%update-trees-task world)
         ;; validation passes after the rebuild
         (validate-broadphase bp)))))
 
@@ -128,7 +128,7 @@ filtering replaced by accept-all and compare with a golden (pairs ...) form."
   (let* ((world (bp-world))
          (bp (world-broad-phase world))
          (keys (make-array 0 :adjustable t :fill-pointer t))
-         (loom-box2d::*candidate-filter* (constantly t)))
+         (loom-box2d/internal::*candidate-filter* (constantly t)))
     (let ((seed 7))
       (flet ((rnd () (setf seed (mod (+ (* seed 1664525) 1013904223) (expt 2 32)))
                      (/ (float (ash seed -8) 1f0) 16777216f0)))
@@ -146,8 +146,8 @@ filtering replaced by accept-all and compare with a golden (pairs ...) form."
              (clear-set (broad-phase-pair-set bp))
              (when (bp-staged world #'begin-pairs)
                (bp-staged world #'stage-self-pairs)
-               (loom-box2d::%end-pairs-sort world)
-               (loom-box2d::%update-trees-task world))))
+               (loom-box2d/internal::%end-pairs-sort world)
+               (loom-box2d/internal::%update-trees-task world))))
       (dotimes (i 4) (cycle))
       (is-non-consing (:iterations 4096 :name cycle) (cycle))
       (is (> (length (bp-pair-keys world)) 100)))))

@@ -64,7 +64,7 @@ on shape 1, sensor 1 on shape 3."
           (declare (ignore =>))
           (incf n)
           (let ((a (fill-visitors (make-visitor-array) input)))
-            (loom-box2d::%sort-visitors a)
+            (loom-box2d/internal::%sort-visitors a)
             (is (equal sorted (visitors-list a)))))))
     (is= 10 n)))
 
@@ -134,7 +134,7 @@ on shape 1, sensor 1 on shape 3."
 (defun sensor-scene ()
   "The scene of tests/golden/sensor.c (sensorScene). Returns per step the list
 (contacts begin-events end-events) in the golden layout."
-  (let* ((world-id (loom-box2d::create-world (default-world-def)))
+  (let* ((world-id (loom-box2d/internal::create-world (default-world-def)))
          (world (svref *worlds* (1- (world-id-index1 world-id))))
          (results '()))
     (labels ((body (type x y vx vy bullet)
@@ -143,7 +143,7 @@ on shape 1, sensor 1 on shape 3."
                        (body-def-position bd) (values (float x 1d0) (float y 1d0))
                        (body-def-linear-velocity bd) (values vx vy)
                        (body-def-is-bullet bd) bullet)
-                 (loom-box2d::create-body world-id bd)))
+                 (loom-box2d/internal::create-body world-id bd)))
              (shape-def (sensor events)
                (let ((sd (default-shape-def)))
                  (setf (shape-def-is-sensor sd) sensor
@@ -152,9 +152,9 @@ on shape 1, sensor 1 on shape 3."
              (box (body-id hw hh sensor events)
                (let ((poly (make-polygon)))
                  (make-box hw hh poly)
-                 (loom-box2d::create-polygon-shape body-id (shape-def sensor events) poly)))
+                 (loom-box2d/internal::create-polygon-shape body-id (shape-def sensor events) poly)))
              (circle (body-id radius sensor events)
-               (loom-box2d::create-circle-shape body-id (shape-def sensor events) (make-circle :radius radius)))
+               (loom-box2d/internal::create-circle-shape body-id (shape-def sensor events) (make-circle :radius radius)))
              (id-list (id) (list (shape-id-index1 id) (shape-id-generation id)))
              (dump ()
                (let ((contacts (world-contacts world))
@@ -189,12 +189,12 @@ on shape 1, sensor 1 on shape 3."
         (circle (body +dynamic-body+ 14 6 300f0 0f0 t) 0.1f0 nil t)
         (dotimes (step 90)
           (case step
-            (30 (loom-box2d::destroy-shape (svref visitors 2) t))
-            (45 (loom-box2d::body-disable carrier))
-            (60 (loom-box2d::body-enable carrier)))
-          (loom-box2d::world-step world-id (/ 1f0 60f0) 4)
+            (30 (loom-box2d/internal::destroy-shape (svref visitors 2) t))
+            (45 (loom-box2d/internal::body-disable carrier))
+            (60 (loom-box2d/internal::body-enable carrier)))
+          (loom-box2d/internal::world-step world-id (/ 1f0 60f0) 4)
           (push (dump) results))))
-    (loom-box2d::destroy-world world-id)
+    (loom-box2d/internal::destroy-world world-id)
     (nreverse results)))
 
 (deftest sensor-world-golden

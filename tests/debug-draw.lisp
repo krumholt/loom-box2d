@@ -66,7 +66,7 @@ the cons CALLS."
   "make_draw of debug-draw.c: set the flags of configuration CONFIG on D."
   (macrolet ((on (&rest flags)
                `(setf ,@(loop for f in flags
-                              append `((,(intern (format nil "DEBUG-DRAW-DRAW-~a" f) '#:loom-box2d) d) t)))))
+                              append `((,(intern (format nil "DEBUG-DRAW-DRAW-~a" f) '#:loom-box2d/internal) d) t)))))
     (case config
       (0)
       (1 (setf (debug-draw-draw-shapes d) nil))
@@ -368,19 +368,19 @@ assertions (the golden comes from an NDEBUG build)."
            (let ((text (make-array 128 :element-type 'character :fill-pointer 0)))
              (apply fn text x args)
              (coerce text 'simple-string))))
-    (is (string= "0.12" (fmt 'loom-box2d::%dd-push-fixed 0.125f0 2)))
-    (is (string= "0.38" (fmt 'loom-box2d::%dd-push-fixed 0.375f0 2)))
-    (is (string= "-0.00" (fmt 'loom-box2d::%dd-push-fixed -0.001f0 2)))
-    (is (string= "2.5" (fmt 'loom-box2d::%dd-push-fixed 2.45f0 1)))
-    (is (string= "inf" (fmt 'loom-box2d::%dd-push-fixed sb-ext:single-float-positive-infinity 1)))
-    (is (string= "0" (fmt 'loom-box2d::%dd-push-g 0f0)))
-    (is (string= "-0" (fmt 'loom-box2d::%dd-push-g -0f0)))
-    (is (string= "1e+06" (fmt 'loom-box2d::%dd-push-g 999999.5f0)))
-    (is (string= "123456" (fmt 'loom-box2d::%dd-push-g 123456.5f0)))
-    (is (string= "0.0001" (fmt 'loom-box2d::%dd-push-g 0.0001f0)))
-    (is (string= "1e-05" (fmt 'loom-box2d::%dd-push-g 1f-5)))
-    (is (string= "2.5" (fmt 'loom-box2d::%dd-push-g 2.5f0)))
-    (is (string= "3.40282e+38" (fmt 'loom-box2d::%dd-push-g +flt-max+)))))
+    (is (string= "0.12" (fmt 'loom-box2d/internal::%dd-push-fixed 0.125f0 2)))
+    (is (string= "0.38" (fmt 'loom-box2d/internal::%dd-push-fixed 0.375f0 2)))
+    (is (string= "-0.00" (fmt 'loom-box2d/internal::%dd-push-fixed -0.001f0 2)))
+    (is (string= "2.5" (fmt 'loom-box2d/internal::%dd-push-fixed 2.45f0 1)))
+    (is (string= "inf" (fmt 'loom-box2d/internal::%dd-push-fixed sb-ext:single-float-positive-infinity 1)))
+    (is (string= "0" (fmt 'loom-box2d/internal::%dd-push-g 0f0)))
+    (is (string= "-0" (fmt 'loom-box2d/internal::%dd-push-g -0f0)))
+    (is (string= "1e+06" (fmt 'loom-box2d/internal::%dd-push-g 999999.5f0)))
+    (is (string= "123456" (fmt 'loom-box2d/internal::%dd-push-g 123456.5f0)))
+    (is (string= "0.0001" (fmt 'loom-box2d/internal::%dd-push-g 0.0001f0)))
+    (is (string= "1e-05" (fmt 'loom-box2d/internal::%dd-push-g 1f-5)))
+    (is (string= "2.5" (fmt 'loom-box2d/internal::%dd-push-g 2.5f0)))
+    (is (string= "3.40282e+38" (fmt 'loom-box2d/internal::%dd-push-g +flt-max+)))))
 
 (deftest debug-draw-no-allocation
   ;; Every flag on, callbacks that read their arguments: once the draw's bit

@@ -54,7 +54,7 @@
 ;;;; exact binary value) and the same truncation; it uses integer arithmetic,
 ;;;; which stays in fixnums except for extreme magnitudes.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(hex-color debug-draw-pos default-debug-draw world-draw

@@ -11,7 +11,7 @@
 ;;;;
 ;;;; This is not per-step code; it allocates freely, as box2d does.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(compute-chains free-chains chain-status)))

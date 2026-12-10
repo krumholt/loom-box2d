@@ -15,7 +15,7 @@
 ;;;;    and slot 1, so the solve does not allocate.
 ;;;; B2_REC_* (recording) and b2DrawMotionLockJoint (debug draw) are not ported.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prepare-motion-lock-joint warm-start-motion-lock-joint solve-motion-lock-joint

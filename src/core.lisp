@@ -2,7 +2,7 @@
 ;;;;
 ;;;; This is a port of box2d (c) Erin Catto, MIT license. See LICENSE.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(i32 u8 u16 u32 u64 +null-index+ b2-assert b2-validate check-input
@@ -10,7 +10,10 @@
             +max-worlds+ +max-restitution-iterations+
             huge linear-slop max-rotation speculative-distance contact-recycle-distance
             contact-recycle-cos-angle max-aabb-margin aabb-margin-fraction time-to-sleep
-            *optimize-hot* *optimize-default*)))
+            *optimize-hot* *optimize-default*
+            ;; base.h
+            +version-major+ +version-minor+ +version-revision+ get-version
+            is-double-precision yield +hash-init+ hash)))
 
 (deftype i32 () '(signed-byte 32))
 (deftype u8 () '(unsigned-byte 8))
@@ -46,6 +49,36 @@
   `(unless ,condition
      (b2-assert ,condition)
      (return-from ,block ,result)))
+
+;;; base.h: version, precision, b2Yield and b2Hash (core.c, timer.c). The C
+;;; allocator, the assert and log callbacks and the timers are not ported.
+(defconstant +version-major+ 3 "B2_VERSION_MAJOR")
+(defconstant +version-minor+ 3 "B2_VERSION_MINOR")
+(defconstant +version-revision+ 0 "B2_VERSION_REVISION")
+
+(defun get-version ()
+  "b2GetVersion: the b2Version as three values major, minor, revision."
+  (values +version-major+ +version-minor+ +version-revision+))
+
+(defun is-double-precision ()
+  "b2IsDoublePrecision: true, as the port is box2d's BOX2D_DOUBLE_PRECISION build."
+  t)
+
+(defun yield ()
+  "b2Yield: give up the rest of this thread's time slice (sched_yield). Returns NIL."
+  (sb-thread:thread-yield)
+  nil)
+
+(defconstant +hash-init+ 5381 "B2_HASH_INIT")
+
+(defun hash (hash data count)
+  "b2Hash: djb2 of the first COUNT bytes of DATA (a vector of (unsigned-byte 8)),
+starting from HASH (use +HASH-INIT+). A uint32."
+  (declare (type u32 hash) (type (vector u8) data) (type (integer 0) count))
+  (let ((result hash))
+    (declare (type u32 result))
+    (dotimes (i count result)
+      (setf result (ldb (byte 32 0) (+ (ash result 5) result (aref data i)))))))
 
 ;;; constants.h
 (defconstant +max-polygon-vertices+ 8 "B2_MAX_POLYGON_VERTICES")

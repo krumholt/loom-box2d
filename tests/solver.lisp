@@ -106,11 +106,11 @@
 
 (defun %solver-states (states count)
   (loop for i below count
-        collect (multiple-value-bind (vx vy) (loom-box2d::body-state-linear-velocity states i)
-                  (multiple-value-bind (dpx dpy) (loom-box2d::body-state-delta-position states i)
-                    (multiple-value-bind (qc qs) (loom-box2d::body-state-delta-rotation states i)
-                      (list vx vy (loom-box2d::body-state-angular-velocity states i)
-                            (loom-box2d::body-state-flags states i) dpx dpy qc qs))))))
+        collect (multiple-value-bind (vx vy) (loom-box2d/internal::body-state-linear-velocity states i)
+                  (multiple-value-bind (dpx dpy) (loom-box2d/internal::body-state-delta-position states i)
+                    (multiple-value-bind (qc qs) (loom-box2d/internal::body-state-delta-rotation states i)
+                      (list vx vy (loom-box2d/internal::body-state-angular-velocity states i)
+                            (loom-box2d/internal::body-state-flags states i) dpx dpy qc qs))))))
 
 (defun %solver-sims (set)
   (let ((sims (solver-set-body-sims set)))
@@ -185,10 +185,10 @@ records of (CAR GOLDEN), which are consumed."
             (solver-block-count block) awake-body-count
             (solver-block-block-type block) +body-block+)
       (dotimes (i (step-context-sub-step-count ctx))
-        (loom-box2d::integrate-velocities-task block ctx)
+        (loom-box2d/internal::integrate-velocities-task block ctx)
         (%solver-check (%solver-stage golden step :velocities i) :states
                        (%solver-states (step-context-states ctx) awake-body-count))
-        (loom-box2d::integrate-positions-task block ctx)
+        (loom-box2d/internal::integrate-positions-task block ctx)
         (%solver-check (%solver-stage golden step :positions i) :states
                        (%solver-states (step-context-states ctx) awake-body-count))))
     ;; b2BeginFinalize
@@ -200,7 +200,7 @@ records of (CAR GOLDEN), which are consumed."
                                (int-array-count (solver-set-island-sims awake-set)))
       (setf (task-context-split-island-id tc) +null-index+
             (task-context-split-sleep-time tc) 0f0)
-      (loom-box2d::finalize-bodies-task 0 awake-body-count 0 ctx)
+      (loom-box2d/internal::finalize-bodies-task 0 awake-body-count 0 ctx)
       (let ((e (%solver-stage golden step :finalize)))
         (%solver-check e :states (%solver-states (step-context-states ctx) awake-body-count))
         (%solver-check e :sims (%solver-sims awake-set))
@@ -235,7 +235,7 @@ records of (CAR GOLDEN), which are consumed."
     (let ((bp (world-broad-phase world)))
       (dynamic-tree-refit (broad-phase-tree bp +kinematic-body+))
       (dynamic-tree-refit (broad-phase-tree bp +dynamic-body+)))
-    (loom-box2d::bullet-body-task 0 (step-context-bullet-body-count ctx) 0 ctx)
+    (loom-box2d/internal::bullet-body-task 0 (step-context-bullet-body-count ctx) 0 ctx)
     (end-bullets world ctx)
     (let ((e (%solver-stage golden step :end)))
       (%solver-check e :sims (%solver-sims awake-set))
@@ -246,8 +246,8 @@ records of (CAR GOLDEN), which are consumed."
                              collect (let ((key (shape-proxy-key (shape-array-ref shapes i))))
                                        (multiple-value-list
                                         (dynamic-tree-get-proxy-bounds
-                                         (broad-phase-tree bp (loom-box2d::proxy-type key))
-                                         (loom-box2d::proxy-id key)))))))
+                                         (broad-phase-tree bp (loom-box2d/internal::proxy-type key))
+                                         (loom-box2d/internal::proxy-id key)))))))
       (%solver-check e :sensors
                      (let ((sensors (world-sensors world)))
                        (loop for i below (sensor-array-count sensors)
@@ -304,8 +304,8 @@ records of (CAR GOLDEN), which are consumed."
                            (make-array n :element-type '(signed-byte 32) :initial-element 0)))
                    (body-move-event-array-resize (world-body-move-events world) n)
                    (dotimes (i 4)
-                     (loom-box2d::integrate-velocities-task block ctx)
-                     (loom-box2d::integrate-positions-task block ctx))
+                     (loom-box2d/internal::integrate-velocities-task block ctx)
+                     (loom-box2d/internal::integrate-positions-task block ctx))
                    (setf (world-split-island-id world) +null-index+
                          (sensor-hit-array-count (task-context-sensor-hits tc)) 0
                          (task-context-split-island-id tc) +null-index+
@@ -313,11 +313,11 @@ records of (CAR GOLDEN), which are consumed."
                    (set-bit-count-and-clear (task-context-enlarged-sim-bit-set tc) n)
                    (set-bit-count-and-clear (task-context-awake-island-bit-set tc)
                                             (int-array-count (solver-set-island-sims awake-set)))
-                   (loom-box2d::finalize-bodies-task 0 n 0 ctx)
+                   (loom-box2d/internal::finalize-bodies-task 0 n 0 ctx)
                    (let ((bp (world-broad-phase world)))
                      (dynamic-tree-refit (broad-phase-tree bp +kinematic-body+))
                      (dynamic-tree-refit (broad-phase-tree bp +dynamic-body+)))
-                   (loom-box2d::bullet-body-task 0 (step-context-bullet-body-count ctx) 0 ctx)
+                   (loom-box2d/internal::bullet-body-task 0 (step-context-bullet-body-count ctx) 0 ctx)
                    (end-bullets world ctx))))
           (dotimes (i 3) (body-step))
           (is-non-consing (:iterations 4096 :name body-step) (body-step)))

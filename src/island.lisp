@@ -23,7 +23,7 @@
 ;;;; COORDINATOR: this scratch would belong in the world (or step context) for
 ;;;; several worlds stepping in parallel threads; it is one global for now.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(create-island destroy-island link-contact unlink-contact link-joint unlink-joint

@@ -34,7 +34,7 @@
 ;;;;    ...) are called only with :LOOM-BOX2D-DEBUG on *FEATURES*, as box2d
 ;;;;    compiles them only with B2_ENABLE_VALIDATION.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(;; body.h internals

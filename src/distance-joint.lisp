@@ -19,7 +19,7 @@
 ;;;;  - b2DistanceJoint_GetSpringForceRange returns (values lower upper).
 ;;;;  - B2_REC_* (recording) and b2DrawDistanceJoint (debug draw) are not ported.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prepare-distance-joint warm-start-distance-joint solve-distance-joint

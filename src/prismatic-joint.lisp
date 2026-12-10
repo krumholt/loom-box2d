@@ -14,7 +14,7 @@
 ;;;; PRISMATIC-JOINT-ENABLE-SPRING* / -LIMIT* / -MOTOR* (the names without * are
 ;;;; slot accessors of the PRISMATIC-JOINT struct).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prismatic-joint-enable-spring* prismatic-joint-is-spring-enabled

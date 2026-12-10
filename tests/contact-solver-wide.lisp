@@ -349,7 +349,7 @@ without the relative velocities (fields 31, 32)."
                  (is (equal (%csw-contact-lanes lanes4 case 4) (%csw-contact-lanes lanes8 case 8))))))))
 
 (deftest contact-solver-wide-simd-width
-  (let ((saved loom-box2d::*simd-width*))
+  (let ((saved loom-box2d/internal::*simd-width*))
     (unwind-protect
          (progn
            (set-simd-width 0)
@@ -359,7 +359,7 @@ without the relative velocities (fields 31, 32)."
            (is= 4 (get-simd-width))
            (set-simd-width 8)
            (is= (if (is-avx2-available) 8 4) (get-simd-width)))
-      (setf loom-box2d::*simd-width* saved)))
+      (setf loom-box2d/internal::*simd-width* saved)))
   (is= 592 (get-wide-contact-constraint-byte-count 4))
   (is= 1184 (get-wide-contact-constraint-byte-count 8)))
 

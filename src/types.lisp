@@ -30,7 +30,7 @@
 ;;;; CALLBACKS are function objects (closures replace void* context); the
 ;;;; signatures are in the docstrings of the callback types below.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(+default-category-bits+ +default-mask-bits+ +secret-cookie+ +name-length+

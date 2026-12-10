@@ -34,7 +34,7 @@
 ;;;; The b2*Contacts_Wide dispatchers of contact_solver.c are defined in
 ;;;; contact-solver-wide.lisp with the kernels they dispatch to.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prepare-contacts-overflow warm-start-contacts-overflow push-contacts-overflow
@@ -126,7 +126,7 @@ values are computed before either state is written."
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun %cs-syms (name n)
     "NAME0 ... NAME{N-1}: the scalars standing for C's NAME[j]."
-    (loop for j below n collect (intern (format nil "~a~d" name j) '#:loom-box2d))))
+    (loop for j below n collect (intern (format nil "~a~d" name j) '#:loom-box2d/internal))))
 
 ;;; ----------------------------------------------------------------------
 ;;; Overflow stages

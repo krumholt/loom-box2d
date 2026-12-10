@@ -9,7 +9,7 @@
 ;;;; state (+NULL-INDEX+) reads as b2_identityBodyState and is never written.
 ;;;; B2_REC_* (recording) is not ported (the pogo joint has no debug draw).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prepare-pogo-joint warm-start-pogo-joint solve-pogo-joint

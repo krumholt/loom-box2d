@@ -8,7 +8,7 @@
 ;;;; is defined for it. Arrays of b2CollisionPlane are simple-vectors of
 ;;;; COLLISION-PLANE objects.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(solve-planes clip-vector collision-plane-vector

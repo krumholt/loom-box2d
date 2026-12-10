@@ -6,7 +6,7 @@
 ;;;; is the two values x y and is SETF-able. Fixed arrays of b2Vec2 are flat
 ;;;; single-float arrays read with (v2-aref array i).
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun export-struct (name)
@@ -14,13 +14,13 @@
     (let ((prefix (format nil "~a-" name))
           (extra (list (format nil "MAKE-~a" name) (format nil "COPY-~a" name)
                        (format nil "~a-P" name) (string name))))
-      (do-symbols (s '#:loom-box2d)
-        (when (and (eq (symbol-package s) (find-package '#:loom-box2d))
+      (do-symbols (s '#:loom-box2d/internal)
+        (when (and (eq (symbol-package s) (find-package '#:loom-box2d/internal))
                    (or (member (symbol-name s) extra :test #'string=)
                        (and (> (length (symbol-name s)) (length prefix))
                             (string= prefix (symbol-name s) :end2 (length prefix))
                             (or (fboundp s) (macro-function s)))))
-          (export s '#:loom-box2d))))))
+          (export s '#:loom-box2d/internal))))))
 
 (defmacro define-b2-struct (name &rest slots)
   "DEFVSTRUCT NAME and export the type, constructor MAKE-NAME, COPY-NAME and all accessors."

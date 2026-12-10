@@ -19,7 +19,7 @@
 ;;;; the solve order. b2DestroySolverSet clears the set's arrays and keeps their
 ;;;; storage (RESET-SOLVER-SET), so sleeping and waking do not allocate once warm.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(destroy-solver-set wake-solver-set try-sleep-island merge-solver-sets

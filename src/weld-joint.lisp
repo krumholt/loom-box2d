@@ -11,7 +11,7 @@
 ;;;; angular and linear solve is ported, not the 3x3 block solve.
 ;;;; B2_REC_* (recording) and b2DrawWeldJoint (debug draw) are not ported.
 
-(in-package #:loom-box2d)
+(in-package #:loom-box2d/internal)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prepare-weld-joint warm-start-weld-joint solve-weld-joint
