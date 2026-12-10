@@ -11,4 +11,39 @@ plan and what is done.
 
 expects `loom-math` checked out next to this directory.
 
+## Usage
+
+    sbcl --non-interactive --load examples/hello.lisp
+
+[examples/hello.lisp](examples/hello.lisp) is the whole pattern: make a world,
+make bodies, attach shapes, step, read positions.
+
+```lisp
+(let* ((world (b2:create-world (b2:default-world-def)))
+       (def (b2:default-body-def)))
+  (setf (b2:body-def-type def) b2:+dynamic-body+
+        (b2:body-def-position def) (values 0d0 4d0))
+  (let ((body (b2:create-body world def)))
+    (b2:create-polygon-shape body (b2:default-shape-def)
+                             (b2:make-box 0.5f0 0.5f0 (b2:make-polygon)))
+    (dotimes (i 60) (b2:world-step world (/ 1f0 60f0) 4))
+    (multiple-value-bind (x y) (b2:body-get-position body)   ; two double-floats
+      (format t "~,2f ~,2f~%" x y)))
+  (b2:destroy-world world))
+```
+
+- The package is `loom-box2d`, nickname `b2`.
+- Names follow box2d mechanically: `b2CreateBody` is `b2:create-body`,
+  `b2BodyDef.position` is `b2:body-def-position`, `b2_dynamicBody` is
+  `b2:+dynamic-body+`. box2d's documentation applies.
+- Vectors are multiple values, not objects: getters return `x, y` and setters
+  take `(values x y)`.
+- World positions are `double-float`; everything else (sizes, velocities,
+  forces, time step) is `single-float`. Types are not coerced, so write `0.5f0`.
+- Worlds, bodies, shapes and joints are integer ids. Destroy a world when done.
+- Stepping does not allocate once the world's arrays have grown: in the
+  820-body pyramid benchmark only two of 300 steps allocate (the first step,
+  and the step where the pile falls asleep).
+- Not ported: debug drawing, recording and replay, snapshots, profiling timers.
+
 box2d is (c) Erin Catto, MIT license; so is this port. See [LICENSE](LICENSE).
