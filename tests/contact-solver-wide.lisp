@@ -5,6 +5,18 @@
 ;;;; wide constraints lane by lane, the body states and the manifolds after each
 ;;;; stage. Here the same step is rebuilt through the data model and run with
 ;;;; NAME/4, NAME/8 and the dispatcher NAME; every dump must match bit for bit.
+;;;;
+;;;; Signed zeros. Three bodies start at rest with -0 velocities, each in one
+;;;; contact with normal (+0, -1); in scenario 1 (no warm starting) the stored
+;;;; impulses become +-0, so the warm-start impulse is a signed zero whose sign
+;;;; reaches the body velocity: this catches tangentY = -nx instead of box2d's
+;;;; 0 - nx (they differ only for nx = +0).
+;;;; Known unobservable: the operand order of the tangent cross products in
+;;;; prepare. cross(t, r) is exactly -cross(r, t) in IEEE arithmetic (the
+;;;; products commute, y - x = -(x - y), and equal products give +0 both ways),
+;;;; and prepare only uses them squared, so the tangent mass is bit-identical
+;;;; for all finite inputs. (The solve's tangent crosses are used linearly; a
+;;;; swap there is caught.)
 
 (in-package #:loom-box2d/test)
 

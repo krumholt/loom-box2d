@@ -95,8 +95,21 @@ static void makeInputs( void )
 		s->deltaPosition = (b2Vec2){ gfrand( -0.02f, 0.02f ), gfrand( -0.02f, 0.02f ) };
 		float a = gfrand( -0.1f, 0.1f );
 		s->deltaRotation = (b2Rot){ cosf( a ), sinf( a ) };
+		// bodies at rest, with signed zero velocities: a zero impulse of either
+		// sign changes them only through the sign of zero
+		if ( i % 8 == 0 )
+		{
+			s->linearVelocity = (b2Vec2){ -0.0f, -0.0f };
+			s->angularVelocity = -0.0f;
+		}
+		else if ( i % 8 == 4 )
+		{
+			s->linearVelocity = (b2Vec2){ 0.0f, 0.0f };
+			s->angularVelocity = 0.0f;
+		}
 	}
 
+	int restingBody = 0;
 	for ( int c = 0; c < COLOR_COUNT; ++c )
 	{
 		int used[AWAKE_COUNT] = { 0 };
@@ -109,11 +122,21 @@ static void makeInputs( void )
 				{
 					int id = grand() % ( AWAKE_COUNT + STATIC_COUNT );
 					if ( id < AWAKE_COUNT && isDynamic[id] && used[id] ) continue;
+					if ( id < AWAKE_COUNT && id % 8 == 0 ) continue;
 					if ( k == 1 && id == ids[0] ) continue;
 					if ( id < AWAKE_COUNT && isDynamic[id] ) used[id] = 1;
 					ids[k] = id;
 					break;
 				}
+			}
+
+			// The first contacts with normal (0, -1) below take the bodies at
+			// rest with -0 velocities (0, 8, 16) as body A, each in one contact
+			// only: a second zero impulse would turn -0 into +0 either way.
+			if ( i % 5 == 4 && restingBody < AWAKE_COUNT )
+			{
+				ids[0] = restingBody;
+				restingBody += 8;
 			}
 
 			b2ContactSim* cs = &inputSims[c][i];
@@ -148,7 +171,15 @@ static void makeInputs( void )
 			// exact axis normals with signed zeros (0 - x versus -x, min/max ties)
 			if ( i % 5 == 2 ) m->normal = (b2Vec2){ 0.0f, 1.0f };
 			if ( i % 5 == 3 ) m->normal = (b2Vec2){ -1.0f, -0.0f };
+			// with zero impulses (scenario 1 scales them by 0) the warm start
+			// impulse is (+0, -0 + 0 * tangentY): -0 if tangentY were -nx = -0
+			if ( i % 5 == 4 ) m->normal = (b2Vec2){ 0.0f, -1.0f };
 			m->rollingImpulse = gfrand( -0.5f, 0.5f );
+			// box2d only accumulates a rolling impulse with rolling resistance. A
+			// stored one without would be clamped to zero by the rolling branch,
+			// which a wide block runs when any of its lanes has resistance: the
+			// result would depend on the SIMD width (in box2d too).
+			if ( cs->rollingResistance == 0.0f ) m->rollingImpulse = 0.0f;
 			m->pointCount = 1 + grand() % 2;
 			for ( int k = 0; k < 2; ++k )
 			{
