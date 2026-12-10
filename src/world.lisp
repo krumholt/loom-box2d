@@ -1,6 +1,6 @@
 ;;;; world.lisp -- the world: creation, the step driver, the narrow phase
 ;;;;   driver, events, settings, id checks and validators (physics_world.c),
-;;;;   and box2d's step task staging (task.c), run serially.
+;;;;   and box2d's step task staging (task.c).
 ;;;;
 ;;;; This is a port of box2d (c) Erin Catto, MIT license. See LICENSE.
 ;;;;
@@ -12,18 +12,20 @@
 ;;;; (b2AdvanceStep): begin -> cross pairs -> self pairs -> collide -> solve ->
 ;;;; finalize -> bullets -> sensors. Each phase's Begin function stages tasks
 ;;;; (b2AddTask, b2StageParallelFor, b2StageDeferredTask for the broad-phase
-;;;; tree rebuild) into a batch, which the driver runs before the next phase.
-;;;; With box2d's serial fallback (no task system) every enqueued task runs
-;;;; inline, in batch order, the deferred tree task first. This file does
-;;;; exactly that, so the work happens in the same order as in box2d run with
-;;;; one worker. There is no b2SolverStep at this revision: the solver is
-;;;; entered through b2BeginSolve, b2BeginFinalize, b2BeginBullets and
-;;;; b2EndBullets (solver.c).
+;;;; tree rebuild) into a batch, which the driver runs before the next phase
+;;;; (b2RunTaskBatch): all but the last task go to the enqueue callback, the
+;;;; last runs on the stepping thread, then the driver waits for the batch (the
+;;;; finish callback, or the batch semaphore when there is none) and, when the
+;;;; batch joins it, for the deferred tree task, which overlaps the narrow phase
+;;;; and the solver. With box2d's serial fallback (worker count 1, no callbacks)
+;;;; every enqueued task runs inline, in batch order, the deferred tree task
+;;;; first. There is no b2SolverStep at this revision: the solver is entered
+;;;; through b2BeginSolve, b2BeginFinalize, b2BeginBullets and b2EndBullets
+;;;; (solver.c).
 ;;;;
-;;;; task.c has no owner in stage 2b and its state (treeStaged, the task arrays,
-;;;; batch counters) was dropped from STEP-CONTEXT, so it lives here, in a
-;;;; STEP-DRIVER kept per world in *STEP-DRIVERS* (COORDINATOR: move the task.c
-;;;; part to src/task.lisp and these fields into STEP-CONTEXT). Contract names:
+;;;; task.c's state (treeStaged, the task arrays, the pending counters and
+;;;; semaphores, the parallel-for range) lives here, in the world's STEP-DRIVER
+;;;; (WORLD-STEP-DRIVER). Contract names:
 ;;;;   (reset-task-batch step-context)
 ;;;;   (add-task step-context type fcn)              fcn: (lambda ())
 ;;;;   (stage-deferred-task step-context type fcn)   fcn: (lambda ())
@@ -31,11 +33,15 @@
 ;;;;                                                 callback: (lambda (start end worker-index))
 ;;;; (callback + void* context are one closure, PORTING contract rule 2).
 ;;;;
-;;;; Threading: the world always runs with WORLD-WORKER-COUNT = 1 (one task
-;;;; context). b2World_SetWorkerCount and a def's worker count are recorded
-;;;; (WORLD-GET-WORKER-COUNT returns box2d's value) but do not change that.
-;;;; A user ENQUEUE-TASK / FINISH-TASK pair from the def is honoured as in
-;;;; box2d; otherwise the serial fallback runs tasks inline.
+;;;; Threading, as box2d: a def with a worker count and an ENQUEUE-TASK callback
+;;;; uses that task system (FINISH-TASK may be NIL: the driver then waits on
+;;;; semaphores); a worker count above 1 without callbacks uses the built-in
+;;;; scheduler (scheduler.lisp), made on the first step and stopped by
+;;;; DESTROY-WORLD; otherwise the serial fallback. Every task runs inside
+;;;; WITH-IEEE-ARITHMETIC on whatever thread runs it (%RUN-STEP-TASK). The
+;;;; results are identical for every worker count (box2d's design: per-worker
+;;;; data merged in worker order, sorted pair keys, atomically claimed blocks
+;;;; whose results do not depend on the worker).
 ;;;;
 ;;;; Event getters return the world's event arrays (DATA-MODEL.md section 3):
 ;;;; the array's count is box2d's count.
