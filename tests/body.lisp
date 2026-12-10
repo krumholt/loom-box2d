@@ -5,7 +5,8 @@
 ;;; ------------------------------------------------------------ hand-built worlds
 
 (defun %hand-world (&optional (set-count 4))
-  "An empty WORLD with SET-COUNT solver sets (at least the four fixed ones)."
+  "An empty WORLD with SET-COUNT solver sets (at least four: the three fixed
+ones of box2d and a first sleeping set)."
   (let ((w (make-world)))
     (dotimes (i (max 4 set-count) w)
       (setf (solver-set-set-index (reset-solver-set (solver-set-array-emplace (world-solver-sets w))))

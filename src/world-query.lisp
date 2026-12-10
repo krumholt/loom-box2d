@@ -16,7 +16,11 @@
 ;;;;
 ;;;; Callbacks are functions (no void* context). Tree callbacks are DYNAMIC-
 ;;;; EXTENT closures and all scratch inputs and outputs are stack-allocated, so
-;;;; a query allocates nothing apart from what the user callback does.
+;;;; the overlap queries, the explosion and the mover queries allocate
+;;;; nothing (beyond what the user callback does). The cast callbacks receive
+;;;; the hit point as two double-floats in a full call, which SBCL boxes:
+;;;; 32 bytes per reported hit, the only allocation of a cast (measured by
+;;;; WORLD-QUERY-NO-ALLOCATION).
 ;;;; Sensor shapes are not special here: box2d's queries test every shape in
 ;;;; the trees that passes b2ShouldQueryCollide, and so does the port.
 ;;;;
