@@ -44,7 +44,8 @@
                (:file "solver")
                (:file "mover")
                (:file "world-query")
-               (:file "chain-builder"))
+               (:file "chain-builder")
+               (:file "debug-draw"))      ; b2DebugDraw, b2World_Draw, b2Draw*Joint
   :in-order-to ((asdf:test-op (asdf:test-op #:loom-box2d/test))))
 
 (asdf:defsystem #:loom-box2d/test
@@ -86,5 +87,6 @@
                (:file "mover")
                (:file "world-query")
                (:file "chain-builder")
-               (:file "scenes"))
+               (:file "scenes")
+               (:file "debug-draw"))
   :perform (asdf:test-op (op c) (uiop:symbol-call '#:loom-box2d/test '#:run)))

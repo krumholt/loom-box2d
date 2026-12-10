@@ -44,6 +44,11 @@ make bodies, attach shapes, step, read positions.
 - Stepping does not allocate once the world's arrays have grown: in the
   820-body pyramid benchmark only two of 300 steps allocate (the first step,
   and the step where the pile falls asleep).
-- Not ported: debug drawing, recording and replay, snapshots, profiling timers.
+- Debug drawing: `(b2:world-draw world (b2:default-debug-draw))` calls the
+  draw's callbacks (`b2:debug-draw-draw-line-fcn` etc.); world positions
+  arrive as doubles in a reused array, so drawing does not allocate.
+  [examples/draw-svg.lisp](examples/draw-svg.lisp) writes an SVG of a scene:
+  `sbcl --non-interactive --load examples/draw-svg.lisp out.svg`.
+- Not ported: recording and replay, snapshots, profiling timers.
 
 box2d is (c) Erin Catto, MIT license; so is this port. See [LICENSE](LICENSE).

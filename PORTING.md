@@ -58,7 +58,8 @@ are double and `c s` single; use loom-math's `pos-*` and `wxf-*` operators.
   `(with-ieee-arithmetic () …)`, as the world step will.
 - Do not port: recording/replay/snapshot (`recording.c`, `replay.c`,
   `snapshot.c`), the C allocator and arena (`core.c` allocation,
-  `arena_allocator.c`), `timer.c` profiling, and debug drawing.
+  `arena_allocator.c`) and `timer.c` profiling. Debug drawing is ported
+  (see below).
 
 ## Cross-file contract (stage 2b onwards)
 
@@ -189,6 +190,15 @@ signatures are derived mechanically from the C declarations*:
 | 3 | `joint` and the joint types, `contact-solver` (scalar and wide), `solver`, `world-query` (overlap, casts, mover, explode), `chain-builder` | done |
 | 4 | determinism tests against box2d on whole scenes; benchmarks against C | scenes match bit for bit (`tests/scenes.lisp`); first benchmark in `bench/`: about 1.9x slower than C per step, about 1.5x after the wide-solver work |
 | 5 | performance (wide solver spills and bounds checks, per-step allocation), worker threads | |
+| – | debug drawing: `debug-draw` (`b2World_Draw`, `b2DrawJoint`, `b2Draw*Joint`, `b2HexColor`) | done; every callback call matches box2d (`tests/debug-draw.lisp`) |
+
+Debug drawing (`b2DebugDraw`, `b2World_Draw`, `b2DrawJoint`, the
+`b2Draw*Joint` functions, `b2HexColor` as `+color-...+`) is ported in one
+file, `src/debug-draw.lisp`, a deliberate exception to "one Lisp file per C
+file": the per-joint draw functions live there, not in the joint files. The
+callbacks get world positions in a reused double array (a full call would box
+doubles) and the "already drawn" bit sets live in the `debug-draw`, not the
+world. `tests/debug-draw.lisp` compares every callback call with box2d.
 
 Threading: the first complete version steps single-threaded. box2d's task
 interface is kept in the design so workers can be added afterwards.
