@@ -75,6 +75,10 @@ are double and `c s` single; use loom-math's `pos-*` and `wxf-*` operators.
   header of `src/dynamic-tree.lisp`. Its AABBs are a flat float array in
   loom-math's `wide-aabb` layout.
 - `+flt-epsilon+` and `+flt-max+` are in `src/geometry.lisp`.
+- At this revision the `collide-*` functions take one *relative* transform
+  (B in A's frame, from `wxf-inv-mul`) and fill a `local-manifold`.
+- gcc on x86-64 always takes box2d's SSE2 branches (e.g. in
+  `b2FindMaxSeparation`); the reference is what gcc compiles, so port that.
 
 ## Testing
 
