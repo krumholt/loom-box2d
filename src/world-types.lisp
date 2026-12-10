@@ -1159,18 +1159,21 @@ awake body indices, 0 for null (static). POINT1 / POINT2 are points[0..1]; use
   "cw->FIELD of the wide constraint block at float index BASE of ARRAY, in the
 current wide context (WREF). FIELD is a keyword of *WIDE-CONTACT-FIELDS*
 (:friction), a +WC-...+ constant or an integer; constants become literal offsets
-so (f32.8-ref a (+ base k)) folds them into the address. SETF-able."
-  `(wref ,array ,base ,(%wc-field field)))
+so (f32.8-ref a (+ base k)) folds them into the address. Every field of a
+4-wide block is 16-byte aligned (base 4, 35 x 4 floats per block), so this is
+WREF-ALIGNED: MOVAPS, and a load feeding arithmetic is its memory operand.
+SETF-able."
+  `(wref-aligned ,array ,base ,(%wc-field field)))
 
 (define-setf-expander wcref (array base field &environment env)
-  (get-setf-expansion `(wref ,array ,base ,(%wc-field field)) env))
+  (get-setf-expansion `(wref-aligned ,array ,base ,(%wc-field field)) env))
 
 (defmacro wcv2-ref (array base field)
   "A b2Vec2W field (X at FIELD, Y at FIELD + 1), e.g. (wcv2-ref a base :normal-x). SETF-able."
-  `(wv2-ref ,array ,base ,(%wc-field field)))
+  `(wv2-ref ,array ,base ,(%wc-field field) t))
 
 (define-setf-expander wcv2-ref (array base field &environment env)
-  (get-setf-expansion `(wv2-ref ,array ,base ,(%wc-field field)) env))
+  (get-setf-expansion `(wv2-ref ,array ,base ,(%wc-field field) t) env))
 
 (defun clear-wide-contact-block (floats indices block lanes)
   "memset of wide constraint BLOCK to zero (box2d zeroes the tail block of each
