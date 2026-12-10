@@ -161,7 +161,11 @@ contact sims of all its contacts."
   ;; id index starts at one so that zero can represent null
   (%body-ref world (1- (body-id-index1 body-id))))
 
-(declaim (inline get-body-transform))
+;; Inline so callers in later files get the transform unboxed. The few calls in
+;; earlier files stay out of line, which SBCL would warn about.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (handler-bind ((style-warning #'muffle-warning))
+    (proclaim '(inline get-body-transform))))
 (defun get-body-transform (world body-id)
   "b2GetBodyTransform: the world transform of internal body BODY-ID (px py c s)."
   (declare (type world world) (type i32 body-id))
