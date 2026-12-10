@@ -94,10 +94,22 @@ static void* PoolWorker( void* arg )
 		{
 			continue;
 		}
+		// Recheck under the mutex: enqueue publishes a task before it takes the
+		// mutex to signal, and stop sets the flag under it, so neither wake-up
+		// can be lost between this check and the wait.
 		pthread_mutex_lock( &pool->mutex );
-		pool->sleeping += 1;
-		pthread_cond_wait( &pool->wake, &pool->mutex );
-		pool->sleeping -= 1;
+		int pending = atomic_load( &pool->shutdown ) != 0;
+		int n = atomic_load( &pool->count );
+		for ( int i = 0; i < n && pending == 0; ++i )
+		{
+			pending = atomic_load( &pool->tasks[i].status ) == SLOT_PENDING;
+		}
+		if ( pending == 0 )
+		{
+			pool->sleeping += 1;
+			pthread_cond_wait( &pool->wake, &pool->mutex );
+			pool->sleeping -= 1;
+		}
 		pthread_mutex_unlock( &pool->mutex );
 	}
 	return NULL;
@@ -148,8 +160,8 @@ static void PoolStart( Pool* pool, int workers )
 
 static void PoolStop( Pool* pool )
 {
-	atomic_store( &pool->shutdown, 1 );
 	pthread_mutex_lock( &pool->mutex );
+	atomic_store( &pool->shutdown, 1 );
 	pthread_cond_broadcast( &pool->wake );
 	pthread_mutex_unlock( &pool->mutex );
 	for ( int i = 0; i < pool->threadCount; ++i )
