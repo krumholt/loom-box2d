@@ -222,6 +222,40 @@ callbacks get world positions in a reused double array (a full call would box
 doubles) and the "already drawn" bit sets live in the `debug-draw`, not the
 world. `tests/debug-draw.lisp` compares every callback call with box2d.
 
+## To do: the rest of the per-core gap
+
+One core runs a step in about 1.4-1.5x box2d's time (820-body pyramid kept
+awake: about 364 us against 234 us, so about 130 us to find). Where it is,
+from the Lisp profile and the stage benchmarks (`bench/stages.*`); the gap
+column is arithmetic from those two, not a direct measurement:
+
+| part of the step | share of Lisp step | Lisp vs C | estimated gap |
+|---|---:|---:|---:|
+| contact prepare | 19% | 2.7x | ~43 us |
+| contact solve | 16% | 1.35x | ~15 us |
+| push (relax) | 9% | 1.3x | ~8 us |
+| warm start, restitution | 7%+ | parity | ~0 |
+| body finalize | 21% | not compared with C | in the remaining ~64 us |
+| collide (narrow phase) | 13% | not compared with C | in the remaining ~64 us |
+| store impulses | 6% | not compared with C | in the remaining ~64 us |
+
+In order:
+
+1. **Contact prepare.** The per-lane fill of the wide constraint blocks is
+   scalar, about twice C's instruction count (contact-sim lookup through two
+   arrays, tagged index arithmetic). Best single target.
+2. **Body finalize, collide, store impulses.** Compare each with C first (add
+   them to `bench/stages.*`), then work on whichever is furthest behind.
+   Narrow-phase pieces measured 1.2-1.5x of C earlier.
+3. **Solve and push.** Same arithmetic as C; what is left is SBCL spilling about
+   twice as many vector registers as gcc and loading each body index twice.
+   Compiler-limited, hardest to move (`loom-math/docs/perf-notes.md`, Q6).
+
+Re-profile before starting: the shares above were taken before worker threads
+were merged (single-thread timing did not change with that merge). If prepare
+reached C's speed and finalize about 1.2x, the step would be near 1.2x of C;
+that is an estimate.
+
 ## Threading
 
 A world steps on `world-def-worker-count` workers (or `world-set-worker-count`),
